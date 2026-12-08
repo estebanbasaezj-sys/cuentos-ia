@@ -1,50 +1,41 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
+# Dependencias
 /node_modules
 /.pnp
 .pnp.js
 .yarn/install-state.gz
 
-# testing
+# Tests
 /coverage
 
-# next.js
+# Next.js y builds
 /.next/
 /out/
-
-# production
 /build
+*.tsbuildinfo
+next-env.d.ts
 
-# misc
-.DS_Store
+# Entornos y secretos (la plantilla sí se versiona)
+.env
+.env*.local
 *.pem
 
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# local env files
-.env*.local
-
-# vercel
+# Vercel
 .vercel
 
-# database
+# Base de datos local
 /data/
 
-# uploaded images
+# Archivos generados en desarrollo (imágenes, audio, subidas)
 /public/uploads/
-
-# generated audio & images (dev)
 /public/audio/
 /public/images/
 
-# typescript
-*.tsbuildinfo
-next-env.d.ts
-nul
-nul
+# Claude Code (configuración local)
+.claude/settings.local.json
 
-.vercel
+# Sistema, logs y archivos basura de Windows
+.DS_Store
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+nul
