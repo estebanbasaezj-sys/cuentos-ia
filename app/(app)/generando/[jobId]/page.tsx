@@ -88,7 +88,7 @@ export default function GenerandoPage() {
               <p className="text-brand-600 font-heading font-bold mb-4">&ldquo;{status.title}&rdquo;</p>
             )}
 
-            {/* Progress bar — warm gradient */}
+            {/* Progress bar */}
             <div className="w-full rounded-full h-2.5 mb-6 overflow-hidden" style={{ background: "rgba(0,0,0,0.04)" }}>
               <div
                 className="h-full rounded-full transition-all duration-700 ease-out"

@@ -170,11 +170,17 @@ export default function CrearCuentoPage() {
         return;
       }
 
-      await fetch("/api/generate", {
+      const startRes = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ storyId: data.storyId }),
       });
+      const startData = await startRes.json().catch(() => ({}));
+      if (!startRes.ok) {
+        setError(startData.error || "No se pudo iniciar la generacion del cuento");
+        setLoading(false);
+        return;
+      }
 
       router.push(`/generando/${data.storyId}`);
     } catch {

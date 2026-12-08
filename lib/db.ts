@@ -18,18 +18,25 @@ function getClient(): Client {
   return globalForDb._db;
 }
 
+// Convert libsql Row (which has non-enumerable numeric indices) to a plain object
+// so that Object spread and JSON serialization work reliably.
+function toPlainObject<T>(row: unknown): T {
+  return Object.fromEntries(Object.entries(row as Record<string, unknown>)) as T;
+}
+
 // Helper para queries - simula la API de better-sqlite3
 export const db = {
   async get<T>(sql: string, ...params: unknown[]): Promise<T | undefined> {
     const client = getClient();
     const result = await client.execute({ sql, args: params as InValue[] });
-    return result.rows[0] as T | undefined;
+    if (!result.rows[0]) return undefined;
+    return toPlainObject<T>(result.rows[0]);
   },
 
   async all<T>(sql: string, ...params: unknown[]): Promise<T[]> {
     const client = getClient();
     const result = await client.execute({ sql, args: params as InValue[] });
-    return result.rows as T[];
+    return result.rows.map(row => toPlainObject<T>(row));
   },
 
   async run(sql: string, ...params: unknown[]): Promise<void> {
@@ -165,6 +172,7 @@ export async function initializeDb() {
     "ALTER TABLE stories ADD COLUMN image_quality TEXT DEFAULT 'standard'",
     "ALTER TABLE pages ADD COLUMN audio_url TEXT DEFAULT NULL",
     "ALTER TABLE stories ADD COLUMN narration_voice TEXT DEFAULT NULL",
+    "ALTER TABLE stories ADD COLUMN content_type TEXT DEFAULT 'cuento'",
   ];
   for (const stmt of migrations) {
     try { await db.execute(stmt); } catch { /* columna ya existe */ }

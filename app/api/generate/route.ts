@@ -165,7 +165,7 @@ async function generateStoryAsync(storyId: string, story: Story) {
       );
     }
 
-    // Done
+    // Step 3: Mark story as ready
     await db.run('UPDATE stories SET status = ?, generation_progress = 100 WHERE id = ?', 'ready', storyId);
 
     await trackEvent('story_generate_completed', userId, {

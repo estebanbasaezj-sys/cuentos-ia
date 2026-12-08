@@ -260,7 +260,7 @@ export default function CuentoPage() {
         </div>
       )}
 
-      {/* Story Book with page flip effect */}
+      {/* Story Book */}
       <div className="my-6">
         <StoryBook
           title={story.title || "Mi Cuento"}
