@@ -1,0 +1,51 @@
+# Lo que «vercel deploy» no sube: las mismas reglas que .gitignore, para que publicar desde el
+# CLI suba exactamente lo mismo que la publicación automática desde GitHub.
+# (Una publicación anterior desde el CLI subió .env.* y la base de datos local.)
+
+# Dependencias
+/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+
+# Tests
+/coverage
+
+# Next.js y builds
+/.next/
+/out/
+/build
+*.tsbuildinfo
+next-env.d.ts
+
+# Entornos y secretos (la plantilla sí se versiona)
+.env
+.env*.local
+*.pem
+
+# Vercel
+.vercel
+
+# Base de datos local
+/data/
+
+# Archivos generados en desarrollo (imágenes, audio, subidas)
+/public/uploads/
+/public/audio/
+/public/images/
+
+# Claude Code (configuración local)
+.claude/settings.local.json
+
+# Sistema, logs y archivos basura de Windows
+.DS_Store
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+nul
+
+# Documentos de negocio privados (el repositorio es público)
+/docs/privado/
+
+# Notas locales
+*.log
