@@ -8,6 +8,7 @@ const FEATURES_FREE = [
   "1 cuento por semana",
   "2 estilos de ilustracion",
   "Cuentos cortos (4 paginas)",
+  "Narracion con voz de IA",
   "Biblioteca hasta 10 cuentos",
   "PDF con marca de agua",
 ];

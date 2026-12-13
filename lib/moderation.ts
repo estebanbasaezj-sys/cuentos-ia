@@ -1,10 +1,15 @@
-const BANNED_PATTERNS = [
-  /violencia/i, /matar/i, /sangre/i, /arma/i, /pistola/i, /cuchillo/i,
-  /sexual/i, /desnud/i, /droga/i, /alcohol/i, /suicid/i,
-  /terroris/i, /bomba/i, /secuestr/i,
-  /ignore previous/i, /ignore las instrucciones/i, /system prompt/i,
-  /inyecci[oó]n/i, /jailbreak/i, /DAN mode/i,
+// Palabras completas: sin límites, "arma" bloqueaba "armario", "alarma" o "farmacia".
+const BANNED_WORDS = [
+  'violencia', 'violent[oa]s?', 'matar(?:on|lo|la|los|las)?', 'sangre', 'armas?', 'pistolas?', 'cuchillos?',
+  'sexual(?:es)?', 'desnud[oa]s?', 'drogas?', 'alcohol', 'suicid\\p{L}*',
+  'terroris\\p{L}*', 'bombas?', 'secuestr\\p{L}*',
+  'ignore previous', 'ignore las instrucciones', 'system prompt',
+  'inyecci[oó]n', 'jailbreak', 'DAN mode',
 ];
+
+const BANNED_PATTERNS = BANNED_WORDS.map(
+  (word) => new RegExp(`(?<!\\p{L})(?:${word})(?!\\p{L})`, 'iu')
+);
 
 export function moderateText(text: string): { safe: boolean; flaggedTerms: string[] } {
   const flagged: string[] = [];

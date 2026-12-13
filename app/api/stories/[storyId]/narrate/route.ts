@@ -2,13 +2,15 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import db, { initializeDb } from '@/lib/db';
 import { authOptions } from '@/lib/auth';
-import { generateAllAudioParallel } from '@/lib/openai';
+import { generateAndSavePageAudio } from '@/lib/openai';
 import { canNarrateStory } from '@/lib/feature-gate';
 import { deductCredits } from '@/lib/wallet';
 import { CREDIT_COSTS } from '@/lib/monetization';
 import { trackEvent } from '@/lib/telemetry';
 import { narrateStorySchema } from '@/lib/validators';
 import type { Story, Page } from '@/types';
+
+export const maxDuration = 300;
 
 export async function POST(req: Request, { params }: { params: { storyId: string } }) {
   try {
@@ -33,9 +35,10 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       return NextResponse.json({ error: 'El cuento no tiene paginas' }, { status: 400 });
     }
 
-    // Check if already narrated
-    if (pages.some(p => p.audio_url)) {
-      return NextResponse.json({ error: 'El cuento ya tiene narracion' }, { status: 409 });
+    // Solo se narran las páginas que faltan (nuevas, editadas o que fallaron antes)
+    const pending = pages.filter((p) => !p.audio_url);
+    if (!pending.length) {
+      return NextResponse.json({ error: 'El cuento ya tiene narración' }, { status: 409 });
     }
 
     // Parse request
@@ -48,10 +51,10 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       );
     }
 
-    const { voice, speed } = parsed.data;
+    const { voice } = parsed.data;
 
     // Feature gate
-    const gate = await canNarrateStory(userId, pages.length);
+    const gate = await canNarrateStory(userId, pending.length);
     if (!gate.allowed) {
       return NextResponse.json(
         { error: 'No autorizado para esta funcion', gate },
@@ -59,33 +62,34 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       );
     }
 
-    // Generate audio for all pages in parallel
-    const results = await generateAllAudioParallel(
-      pages.map(p => ({
-        text: p.text,
-        pageNumber: p.page_number,
-        storyId: params.storyId,
-        voice: voice as 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer',
-        speed,
-      }))
+    const results = await Promise.all(
+      pending.map(async (page) => {
+        try {
+          const url = await generateAndSavePageAudio({
+            text: page.text,
+            voice,
+            storyId: params.storyId,
+            pageNumber: page.page_number,
+          });
+          // Si el texto cambió mientras se narraba, este audio ya no corresponde
+          const saved = await db.run(
+            "UPDATE pages SET audio_url = ?, updated_at = datetime('now') WHERE id = ? AND text = ?",
+            url, page.id, page.text
+          );
+          return saved > 0;
+        } catch (err) {
+          console.error(`[Narración] Falló la página ${page.page_number}:`, (err as Error).message);
+          return false;
+        }
+      })
     );
 
-    const failures = results.filter(r => !r.url);
-    if (failures.length === results.length) {
+    const successCount = results.filter(Boolean).length;
+    if (successCount === 0) {
       return NextResponse.json(
-        { error: 'Error al generar la narracion. Intenta de nuevo.' },
-        { status: 500 }
+        { error: 'No se pudo generar la narración. Intenta de nuevo.' },
+        { status: 502 }
       );
-    }
-
-    // Save audio URLs
-    for (const result of results) {
-      if (result.url) {
-        await db.run(
-          "UPDATE pages SET audio_url = ?, updated_at = datetime('now') WHERE story_id = ? AND page_number = ?",
-          result.url, params.storyId, result.pageNumber
-        );
-      }
     }
 
     // Save voice to story
@@ -95,7 +99,6 @@ export async function POST(req: Request, { params }: { params: { storyId: string
     );
 
     // Deduct credits
-    const successCount = results.filter(r => r.url).length;
     const cost = successCount * CREDIT_COSTS.narratePerPage;
     await deductCredits(userId, cost, 'narration', params.storyId,
       `Narracion ${successCount} paginas (voz: ${voice})`
@@ -118,6 +121,7 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       success: true,
       pages: updatedPages,
       pagesNarrated: successCount,
+      pagesFailed: pending.length - successCount,
       creditCost: cost,
     });
   } catch (error) {

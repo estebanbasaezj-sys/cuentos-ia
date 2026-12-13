@@ -87,10 +87,10 @@ export default function VoicePickerModal({
 
           <div className="flex items-center justify-center gap-2 mb-4 text-sm text-gray-500">
             <Coins className="w-4 h-4 text-amber-500" />
-            <span>
+            {totalCost === 0 ? <span>Incluido en tu plan. Voz generada con IA.</span> : <span>
               Costo: <strong className="text-brand-700">{totalCost} creditos</strong>{" "}
-              ({creditCostPerPage} x {pageCount} paginas)
-            </span>
+              ({creditCostPerPage} x {pageCount} paginas). Voz generada con IA.
+            </span>}
           </div>
 
           <div className="space-y-3">
@@ -99,7 +99,7 @@ export default function VoicePickerModal({
               className="btn-primary w-full flex items-center justify-center gap-2"
             >
               <Volume2 className="w-4 h-4" />
-              Narrar cuento ({totalCost} cr)
+              Narrar cuento{totalCost > 0 && ` (${totalCost} cr)`}
             </button>
             <button onClick={onClose} className="btn-secondary w-full">
               Cancelar

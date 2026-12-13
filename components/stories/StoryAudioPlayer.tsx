@@ -9,73 +9,80 @@ interface StoryAudioPlayerProps {
   audioUrl: string | null;
   currentPage: number;
   totalPages: number;
-  autoPlay?: boolean;
   onPageChange?: (page: number) => void;
+  onPlay?: () => void;
 }
 
 export default function StoryAudioPlayer({
   audioUrl,
   currentPage,
   totalPages,
-  autoPlay = true,
   onPageChange,
+  onPlay,
 }: StoryAudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [speed, setSpeed] = useState(1.0);
   const [muted, setMuted] = useState(false);
-  // Track user interaction to unlock autoplay
-  const [userInteracted, setUserInteracted] = useState(false);
-  const lastAutoAdvanceKeyRef = useRef<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Intencion del usuario: mientras sea true, cada pagina nueva sigue sonando sola
+  const wantsPlayRef = useRef(false);
 
-  // Load new audio when URL changes (page flip)
+  const play = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    setError(null);
+    audio.play().catch((err: Error) => {
+      // AbortError: se cambio de pagina antes de empezar, no es un fallo
+      if (err.name === "AbortError") return;
+      wantsPlayRef.current = false;
+      setError(
+        err.name === "NotAllowedError"
+          ? "Toca reproducir para escuchar"
+          : "No se pudo reproducir el audio. Revisa tu conexion."
+      );
+    });
+  }, []);
+
+  // Cargar el audio de la pagina actual
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    setProgress(0);
+    setError(null);
 
     if (!audioUrl) {
       audio.pause();
-      audio.src = "";
-      setIsPlaying(false);
-      setProgress(0);
+      audio.removeAttribute("src");
+      audio.load();
       return;
     }
 
     audio.src = audioUrl;
-    audio.playbackRate = speed;
-    setProgress(0);
+    if (wantsPlayRef.current) play();
+  }, [audioUrl, play]);
 
-    if (autoPlay && userInteracted) {
-      audio.play().then(() => setIsPlaying(true)).catch(() => {
-        setIsPlaying(false);
-      });
-    } else {
-      setIsPlaying(false);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioUrl]);
-
+  // Cambiar src reinicia la velocidad: hay que volver a aplicarla con cada audio
   useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.playbackRate = speed;
-    }
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.defaultPlaybackRate = speed;
+    audio.playbackRate = speed;
   }, [speed]);
 
-  useEffect(() => {
-    lastAutoAdvanceKeyRef.current = null;
-  }, [audioUrl, currentPage]);
-
-  const togglePlay = useCallback(() => {
+  const togglePlay = () => {
     const audio = audioRef.current;
     if (!audio || !audioUrl) return;
-    setUserInteracted(true);
     if (isPlaying) {
+      wantsPlayRef.current = false;
       audio.pause();
     } else {
-      audio.play().catch(() => {});
+      wantsPlayRef.current = true;
+      onPlay?.();
+      play();
     }
-  }, [isPlaying, audioUrl]);
+  };
 
   const toggleMute = () => {
     if (audioRef.current) {
@@ -94,45 +101,29 @@ export default function StoryAudioPlayer({
     const audio = audioRef.current;
     if (!audio || !audio.duration) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, x / rect.width));
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     audio.currentTime = pct * audio.duration;
   };
 
   const handleEnded = () => {
     setIsPlaying(false);
-    setUserInteracted(true);
-
-    const advanceKey = `${currentPage}:${audioUrl ?? "no-audio"}`;
-    if (lastAutoAdvanceKeyRef.current === advanceKey) {
-      return;
-    }
-    lastAutoAdvanceKeyRef.current = advanceKey;
-
-    // Auto-advance to next page when audio ends
-    if (currentPage < totalPages - 1 && onPageChange) {
-      onPageChange(currentPage + 1);
+    if (currentPage < totalPages - 1) {
+      onPageChange?.(currentPage + 1);
+    } else {
+      wantsPlayRef.current = false;
     }
   };
 
   const goToPrev = () => {
-    if (currentPage > 0 && onPageChange) {
-      setUserInteracted(true);
-      onPageChange(currentPage - 1);
-    }
+    if (currentPage > 0) onPageChange?.(currentPage - 1);
   };
 
   const goToNext = () => {
-    if (currentPage < totalPages - 1 && onPageChange) {
-      setUserInteracted(true);
-      onPageChange(currentPage + 1);
-    }
+    if (currentPage < totalPages - 1) onPageChange?.(currentPage + 1);
   };
 
   const cycleSpeed = () => {
-    const idx = SPEEDS.indexOf(speed);
-    const nextIdx = (idx + 1) % SPEEDS.length;
-    setSpeed(SPEEDS[nextIdx]);
+    setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]);
   };
 
   return (
@@ -143,9 +134,15 @@ export default function StoryAudioPlayer({
         onEnded={handleEnded}
         onPause={() => setIsPlaying(false)}
         onPlay={() => setIsPlaying(true)}
+        onError={() => { if (audioUrl) setError("No se pudo cargar el audio de esta pagina."); }}
       />
 
       <div className="max-w-4xl mx-auto px-3 pt-2.5 sm:px-4">
+        {(error || !audioUrl) && (
+          <p role="status" className="text-xs text-center text-red-600 mb-1.5">
+            {error || "Esta pagina todavia no tiene narracion."}
+          </p>
+        )}
         {/* Progress bar */}
         <div
           className="h-1.5 bg-brand-100 rounded-full cursor-pointer relative mb-2"
@@ -161,6 +158,7 @@ export default function StoryAudioPlayer({
           {/* Prev page */}
           <button
             onClick={goToPrev}
+            aria-label="Pagina anterior"
             disabled={currentPage <= 0}
             className="p-1.5 rounded-lg text-brand-500 hover:bg-brand-50 transition-colors disabled:opacity-30 disabled:pointer-events-none"
           >
@@ -170,6 +168,7 @@ export default function StoryAudioPlayer({
           {/* Play/Pause */}
           <button
             onClick={togglePlay}
+            aria-label={isPlaying ? "Pausar" : "Reproducir"}
             disabled={!audioUrl}
             className="w-10 h-10 flex items-center justify-center rounded-full bg-brand-600 text-white hover:bg-brand-700 transition-colors flex-shrink-0 disabled:opacity-40 disabled:pointer-events-none shadow-md"
           >
@@ -179,6 +178,7 @@ export default function StoryAudioPlayer({
           {/* Next page */}
           <button
             onClick={goToNext}
+            aria-label="Pagina siguiente"
             disabled={currentPage >= totalPages - 1}
             className="p-1.5 rounded-lg text-brand-500 hover:bg-brand-50 transition-colors disabled:opacity-30 disabled:pointer-events-none"
           >
@@ -196,13 +196,14 @@ export default function StoryAudioPlayer({
           {/* Speed */}
           <button
             onClick={cycleSpeed}
+            aria-label="Velocidad"
             className="text-xs font-heading font-bold text-brand-500 hover:text-brand-700 min-w-[2.5rem] text-center"
           >
             {speed}x
           </button>
 
           {/* Mute */}
-          <button onClick={toggleMute} className="p-1.5 text-brand-500 hover:text-brand-700">
+          <button onClick={toggleMute} aria-label={muted ? "Activar sonido" : "Silenciar"} className="p-1.5 text-brand-500 hover:text-brand-700">
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
         </div>

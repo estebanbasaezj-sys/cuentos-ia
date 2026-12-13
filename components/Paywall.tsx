@@ -35,9 +35,13 @@ const REASON_MESSAGES: Record<string, { title: string; description: string }> = 
     title: "Biblioteca llena",
     description: "Has alcanzado el limite de 10 cuentos en tu biblioteca. Upgrade a Premium para almacenar cuentos ilimitados.",
   },
-  premium_narration: {
-    title: "Narracion Premium",
-    description: "La narracion de cuentos con voces de IA esta disponible exclusivamente para usuarios Premium.",
+  daily_narrations: {
+    title: "Limite diario de narraciones",
+    description: "Ya usaste tus narraciones de hoy. Vuelve manana para narrar mas cuentos.",
+  },
+  daily_images: {
+    title: "Limite diario de imagenes",
+    description: "Ya usaste tus imagenes de hoy. Vuelve manana para crear mas.",
   },
   daily_limit: {
     title: "Limite diario alcanzado",

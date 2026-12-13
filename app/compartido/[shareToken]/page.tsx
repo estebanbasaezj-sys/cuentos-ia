@@ -1,10 +1,10 @@
 import db, { initializeDb } from "@/lib/db";
 import { isShareValid } from "@/lib/share";
-import type { Share, Story, Page } from "@/types";
+import type { Share, Story, ReaderPage } from "@/types";
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import SofiaLogo from "@/components/SofiaLogo";
-import SharedStoryViewer from "./SharedStoryViewer";
+import StoryReader from "@/components/stories/StoryReader";
 
 export default async function SharedStoryPage({ params }: { params: { shareToken: string } }) {
   await initializeDb();
@@ -32,7 +32,7 @@ export default async function SharedStoryPage({ params }: { params: { shareToken
   }
 
   const story = await db.get<Story>("SELECT * FROM stories WHERE id = ?", share.story_id);
-  const pages = await db.all<Page>("SELECT * FROM pages WHERE story_id = ? ORDER BY page_number", share.story_id);
+  const pages = await db.all<ReaderPage>("SELECT id, page_number, text, image_url, audio_url FROM pages WHERE story_id = ? ORDER BY page_number", share.story_id);
 
   if (!story || !pages.length) {
     return (
@@ -65,7 +65,7 @@ export default async function SharedStoryPage({ params }: { params: { shareToken
           <p className="text-gray-500 mt-1 font-heading">Un cuento para {story.child_name}</p>
         </div>
 
-        <SharedStoryViewer
+        <StoryReader
           pages={pages}
           title={story.title || "Mi Cuento"}
           childName={story.child_name}

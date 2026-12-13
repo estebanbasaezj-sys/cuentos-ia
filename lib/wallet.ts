@@ -26,6 +26,7 @@ export function canAfford(wallet: Wallet, cost: number): boolean {
   return totalCredits(wallet) >= cost;
 }
 
+/** Devuelve true solo si de verdad se descontaron créditos (plan gratuito y admin no pagan). */
 export async function deductCredits(
   userId: string,
   amount: number,
@@ -34,11 +35,11 @@ export async function deductCredits(
   description?: string
 ): Promise<boolean> {
   const wallet = await getOrCreateWallet(userId);
-  if (wallet.plan_type === 'free') return true;
+  if (wallet.plan_type === 'free') return false;
 
   // Admin users: no deduction
   const user = await db.get<{ email: string }>('SELECT email FROM users WHERE id = ?', userId);
-  if (user && isAdminEmail(user.email)) return true;
+  if (user && isAdminEmail(user.email)) return false;
 
   const total = totalCredits(wallet);
   if (total < amount) return false;

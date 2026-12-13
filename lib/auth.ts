@@ -26,8 +26,8 @@ export const authOptions: NextAuthOptions = {
 
         await initializeDb();
         const user = await db.get<{ id: string; email: string; name: string; password_hash: string; image: string }>(
-          'SELECT id, email, name, password_hash, image FROM users WHERE email = ?',
-          credentials.email
+          'SELECT id, email, name, password_hash, image FROM users WHERE LOWER(email) = ?',
+          credentials.email.trim().toLowerCase()
         );
 
         if (!user || !user.password_hash) return null;
@@ -43,7 +43,7 @@ export const authOptions: NextAuthOptions = {
     async signIn({ user, account }) {
       if (account?.provider === 'google') {
         await initializeDb();
-        const existing = await db.get<{ id: string }>('SELECT id FROM users WHERE email = ?', user.email!);
+        const existing = await db.get<{ id: string }>('SELECT id FROM users WHERE LOWER(email) = ?', user.email!.toLowerCase());
         if (!existing) {
           const id = uuid();
           await db.run(

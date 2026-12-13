@@ -26,6 +26,7 @@ export default function GenerandoPage() {
     const interval = setInterval(async () => {
       try {
         const res = await fetch(`/api/generate/status/${jobId}`);
+        if (!res.ok) return; // se reintenta en la siguiente vuelta
         const data = await res.json();
         setStatus(data);
 

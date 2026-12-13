@@ -60,8 +60,9 @@ export async function PUT(req: Request, { params }: { params: { storyId: string 
 
     for (const page of parsed.data.pages) {
       await db.run(
-        "UPDATE pages SET text = ?, updated_at = datetime('now') WHERE id = ? AND story_id = ?",
-        page.text, page.id, params.storyId
+        // Si el texto cambió, el audio grabado ya no corresponde
+        "UPDATE pages SET text = ?, audio_url = NULL, updated_at = datetime('now') WHERE id = ? AND story_id = ? AND text != ?",
+        page.text, page.id, params.storyId, page.text
       );
     }
 

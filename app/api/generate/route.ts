@@ -4,7 +4,7 @@ import { v4 as uuid } from 'uuid';
 import { waitUntil } from '@vercel/functions';
 import db, { initializeDb } from '@/lib/db';
 import { authOptions } from '@/lib/auth';
-import { generateStoryText, generateAllImagesParallel, downloadAndSaveImage } from '@/lib/openai';
+import { generateStoryText, generateAndSaveImage } from '@/lib/openai';
 import { moderateText } from '@/lib/moderation';
 import { buildImagePrompt } from '@/lib/prompts';
 import { deductCredits } from '@/lib/wallet';
@@ -13,7 +13,7 @@ import { trackEvent } from '@/lib/telemetry';
 import type { Story } from '@/types';
 import type { ImageQuality } from '@/lib/monetization';
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
   try {
@@ -26,12 +26,19 @@ export async function POST(req: Request) {
     const { storyId } = await req.json();
     const story = await db.get<Story>('SELECT * FROM stories WHERE id = ?', storyId);
 
-    if (!story || story.status !== 'queued') {
+    const userId = (session.user as { id: string }).id;
+    if (!story || story.user_id !== userId || story.status !== 'queued') {
       return NextResponse.json({ error: 'Cuento inválido o ya en proceso' }, { status: 400 });
     }
 
     // Update to generating
-    await db.run('UPDATE stories SET status = ?, generation_progress = 5 WHERE id = ?', 'generating_text', storyId);
+    const claimed = await db.run(
+      "UPDATE stories SET status = 'generating_text', generation_progress = 5, updated_at = datetime('now') WHERE id = ? AND status = 'queued'",
+      storyId
+    );
+    if (!claimed) {
+      return NextResponse.json({ error: 'El cuento ya está en proceso' }, { status: 409 });
+    }
 
     // Use waitUntil to keep the function alive on Vercel after response is sent
     const generationPromise = generateStoryAsync(storyId, story).catch(async (err) => {
@@ -57,8 +64,6 @@ async function generateStoryAsync(storyId: string, story: Story) {
 
   try {
     // Step 1: Generate text
-    await db.run('UPDATE stories SET status = ?, generation_progress = 10 WHERE id = ?', 'generating_text', storyId);
-
     const traits = story.traits ? JSON.parse(story.traits) : undefined;
     const storyContent = await generateStoryText({
       childName: story.child_name,
@@ -90,89 +95,83 @@ async function generateStoryAsync(storyId: string, story: Story) {
         }).join('. ')
       : undefined;
 
-    // Save title and character descriptions to traits for later use (e.g., image regeneration)
+    // Se guardan para poder regenerar imágenes más adelante
     const updatedTraits = { ...traits, characterDescriptions };
     await db.run(
-      'UPDATE stories SET title = ?, traits = ?, generation_progress = 30 WHERE id = ?',
+      'UPDATE stories SET title = ?, traits = ? WHERE id = ?',
       storyContent.titulo, JSON.stringify(updatedTraits), storyId
     );
 
-    // Step 2: Generate images in PARALLEL for speed
-    await db.run('UPDATE stories SET status = ?, generation_progress = 40 WHERE id = ?', 'generating_images', storyId);
-
-    // Extract art style and color palette from traits if available
-    const artStyle = traits?.artStyle;
-    const colorPalette = traits?.colorPalette;
-
-    // Prepare all pages for parallel generation
+    // Paso 2: guardar las páginas con su texto. Si algo falla después, el cuento no se pierde.
     const totalPages = storyContent.paginas.length;
-    const imageRequests = storyContent.paginas.map((page) => ({
-      sceneDescription: page.descripcion_escena,
-      childName: story.child_name,
-      ageGroup: story.child_age_group,
-      pageNumber: page.numero,
-      totalPages,
-      artStyle,
-      colorPalette,
-      characterDescriptions,
-    }));
-
-    // Generate ALL images in parallel (much faster!)
-    const imageResults = await generateAllImagesParallel(imageRequests);
-
-    // Deduct image credits for each successfully generated image
-    const imgCost = getImageCost(imageQuality);
-    for (const result of imageResults) {
-      if (result.url) {
-        const imgDeducted = await deductCredits(
-          userId, imgCost, 'story_image', storyId,
-          `Imagen pagina ${result.pageNumber}`
-        );
-        if (imgDeducted) creditsSpent += imgCost;
-      }
-    }
-
-    await db.run('UPDATE stories SET generation_progress = 80 WHERE id = ?', storyId);
-
-    // Download and save all images, then insert pages
-    for (const page of storyContent.paginas) {
-      const imageResult = imageResults.find((r) => r.pageNumber === page.numero);
-      let localPath: string | null = null;
-
-      if (imageResult?.url) {
-        try {
-          localPath = await downloadAndSaveImage(imageResult.url, storyId, page.numero);
-        } catch (downloadErr) {
-          console.error(`Image download failed for page ${page.numero}:`, downloadErr);
-          localPath = imageResult.url;
-        }
-      }
-
-      const imagePrompt = buildImagePrompt({
+    const pages = storyContent.paginas.map((page, index) => ({
+      id: uuid(),
+      number: index + 1,
+      text: page.texto,
+      prompt: buildImagePrompt({
         sceneDescription: page.descripcion_escena,
         childName: story.child_name,
         ageGroup: story.child_age_group,
-        pageNumber: page.numero,
+        pageNumber: index + 1,
         totalPages,
-        artStyle,
-        colorPalette,
+        artStyle: traits?.artStyle,
+        colorPalette: traits?.colorPalette,
         characterDescriptions,
-      });
-
+      }),
+    }));
+    for (const page of pages) {
       await db.run(
-        'INSERT INTO pages (id, story_id, page_number, text, image_url, image_prompt) VALUES (?, ?, ?, ?, ?, ?)',
-        uuid(), storyId, page.numero, page.texto, localPath, imagePrompt
+        'INSERT INTO pages (id, story_id, page_number, text, image_prompt) VALUES (?, ?, ?, ?, ?)',
+        page.id, storyId, page.number, page.text, page.prompt
       );
     }
 
-    // Step 3: Mark story as ready
+    // Paso 3: ilustrar todas las páginas en paralelo, guardando cada una apenas termina.
+    await db.run(
+      "UPDATE stories SET status = 'generating_images', generation_progress = 35, updated_at = datetime('now') WHERE id = ?",
+      storyId
+    );
+    let imagesSaved = 0;
+    await Promise.all(
+      pages.map(async (page) => {
+        try {
+          const url = await generateAndSaveImage({
+            prompt: page.prompt,
+            quality: imageQuality,
+            storyId,
+            pageNumber: page.number,
+          });
+          await db.run('UPDATE pages SET image_url = ? WHERE id = ?', url, page.id);
+          imagesSaved += 1;
+        } catch (err) {
+          // La página queda sin imagen y el lector ofrece crearla de nuevo
+          console.error(`[Imagen] Falló la página ${page.number} del cuento ${storyId}:`, (err as Error).message);
+        }
+        await db.run(
+          "UPDATE stories SET generation_progress = MIN(95, generation_progress + ?), updated_at = datetime('now') WHERE id = ?",
+          Math.floor(60 / totalPages), storyId
+        );
+      })
+    );
+
+    // Solo se cobran las imágenes que existen
+    const imgCost = getImageCost(imageQuality);
+    if (imagesSaved > 0) {
+      const charged = await deductCredits(
+        userId, imgCost * imagesSaved, 'story_image', storyId, `${imagesSaved} imagenes`
+      );
+      if (charged) creditsSpent += imgCost * imagesSaved;
+    }
+
+    // Paso 4: listo
     await db.run('UPDATE stories SET status = ?, generation_progress = 100 WHERE id = ?', 'ready', storyId);
 
     await trackEvent('story_generate_completed', userId, {
       storyId,
       creditsSpent,
       imageQuality,
-      pages: storyContent.paginas.length,
+      pages: totalPages,
+      imagesSaved,
     });
 
     if (creditsSpent > 0) {

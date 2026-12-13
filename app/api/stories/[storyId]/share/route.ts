@@ -34,7 +34,7 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       uuid(), params.storyId, token, expiresAt
     );
 
-    const shareUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/compartido/${token}`;
+    const shareUrl = `${process.env.NEXT_PUBLIC_APP_URL || new URL(req.url).origin}/compartido/${token}`;
 
     return NextResponse.json({ shareUrl, token, expiresAt }, { status: 201 });
   } catch (error) {
@@ -49,6 +49,11 @@ export async function DELETE(req: Request, { params }: { params: { storyId: stri
     const session = await getServerSession(authOptions);
     if (!session?.user) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    }
+
+    const story = await db.get<Story>('SELECT * FROM stories WHERE id = ?', params.storyId);
+    if (!story || story.user_id !== (session.user as { id: string }).id) {
+      return NextResponse.json({ error: 'No encontrado' }, { status: 404 });
     }
 
     await db.run('UPDATE shares SET revoked = 1 WHERE story_id = ?', params.storyId);

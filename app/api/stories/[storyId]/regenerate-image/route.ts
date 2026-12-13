@@ -2,12 +2,16 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import db, { initializeDb } from '@/lib/db';
 import { authOptions } from '@/lib/auth';
-import { generatePageImage, downloadAndSaveImage } from '@/lib/openai';
+import { generateAndSaveImage } from '@/lib/openai';
+import { buildImagePrompt } from '@/lib/prompts';
+import { trackEvent } from '@/lib/telemetry';
 import { canRegenerateImage } from '@/lib/feature-gate';
 import { deductCredits } from '@/lib/wallet';
 import { CREDIT_COSTS } from '@/lib/monetization';
-import { getOrCreateWallet } from '@/lib/wallet';
+import type { ImageQuality } from '@/lib/monetization';
 import type { Story, Page } from '@/types';
+
+export const maxDuration = 180;
 
 export async function POST(req: Request, { params }: { params: { storyId: string } }) {
   try {
@@ -27,7 +31,7 @@ export async function POST(req: Request, { params }: { params: { storyId: string
     const gate = await canRegenerateImage(userId);
     if (!gate.allowed) {
       return NextResponse.json(
-        { error: 'Creditos insuficientes', gate },
+        { error: 'Llegaste al límite de imágenes por ahora', gate },
         { status: 403 }
       );
     }
@@ -38,30 +42,32 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       return NextResponse.json({ error: 'Página no encontrada' }, { status: 404 });
     }
 
-    // Use art style and character descriptions from story traits
-    const traits = story.traits ? JSON.parse(story.traits) : {};
-
-    const imageUrl = await generatePageImage({
-      sceneDescription: page.image_prompt || page.text.substring(0, 200),
-      childName: story.child_name,
-      ageGroup: story.child_age_group,
-      pageNumber: page.page_number,
-      artStyle: traits.artStyle,
-      colorPalette: traits.colorPalette,
-      characterDescriptions: traits.characterDescriptions,
-    });
-
-    const localPath = await downloadAndSaveImage(imageUrl, params.storyId, page.page_number);
-
-    await db.run("UPDATE pages SET image_url = ?, updated_at = datetime('now') WHERE id = ?", localPath, pageId);
-
-    // Deduct credits for premium users
-    const wallet = await getOrCreateWallet(userId);
-    if (wallet.plan_type === 'premium') {
-      await deductCredits(userId, CREDIT_COSTS.generateImageHigh, 'regen_image', params.storyId, `Regenerar imagen pagina ${page.page_number}`);
+    let prompt = page.image_prompt;
+    if (!prompt) {
+      const traits = story.traits ? JSON.parse(story.traits) : {};
+      prompt = buildImagePrompt({
+        sceneDescription: page.text,
+        childName: story.child_name,
+        ageGroup: story.child_age_group,
+        pageNumber: page.page_number,
+        artStyle: traits.artStyle,
+        colorPalette: traits.colorPalette,
+        characterDescriptions: traits.characterDescriptions,
+      });
     }
 
-    return NextResponse.json({ imageUrl: localPath });
+    const imageUrl = await generateAndSaveImage({
+      prompt,
+      quality: (story.image_quality || 'standard') as ImageQuality,
+      storyId: params.storyId,
+      pageNumber: page.page_number,
+    });
+
+    await db.run("UPDATE pages SET image_url = ?, updated_at = datetime('now') WHERE id = ?", imageUrl, pageId);
+    await trackEvent('image_regenerated', userId, { storyId: params.storyId, page: page.page_number });
+    await deductCredits(userId, CREDIT_COSTS.generateImageHigh, 'regen_image', params.storyId, `Regenerar imagen pagina ${page.page_number}`);
+
+    return NextResponse.json({ imageUrl });
   } catch (error) {
     console.error('Regenerate image error:', error);
     return NextResponse.json({ error: 'Error al regenerar imagen' }, { status: 500 });

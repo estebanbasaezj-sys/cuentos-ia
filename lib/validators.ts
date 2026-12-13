@@ -25,7 +25,7 @@ export const createStorySchema = z.object({
 
 export const registerSchema = z.object({
   name: z.string().min(2, 'Mínimo 2 caracteres').max(50),
-  email: z.string().email('Correo inválido'),
+  email: z.string().trim().toLowerCase().email('Correo inválido'),
   password: z.string().min(6, 'Mínimo 6 caracteres'),
   isAdult: z.literal(true, {
     error: 'Debes confirmar que eres mayor de edad',
@@ -56,16 +56,16 @@ export const narrateStorySchema = z.object({
   voice: z.enum(['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'], {
     message: 'Selecciona una voz valida',
   }),
-  speed: z.number().min(0.25).max(4.0).optional().default(1.0),
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email('Correo invalido'),
+  email: z.string().trim().toLowerCase().email('Correo inválido'),
 });
 
 export const resetPasswordSchema = z.object({
-  token: z.string().min(1, 'Token requerido'),
-  password: z.string().min(6, 'Minimo 6 caracteres'),
+  email: z.string().trim().toLowerCase().email('Correo inválido'),
+  token: z.string().trim().regex(/^\d{6}$/, 'El código tiene 6 dígitos'),
+  password: z.string().min(6, 'Mínimo 6 caracteres'),
 });
 
 export type CreateStoryInput = z.infer<typeof createStorySchema>;

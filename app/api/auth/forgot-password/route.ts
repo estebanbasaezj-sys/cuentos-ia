@@ -1,64 +1,75 @@
 import { NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
-import crypto from 'crypto';
 import db, { initializeDb } from '@/lib/db';
 import { forgotPasswordSchema } from '@/lib/validators';
+import { isEmailConfigured, sendPasswordResetEmail } from '@/lib/email';
+import {
+  createResetCode,
+  hashResetCode,
+  MAX_RESETS_PER_15_MIN,
+  MAX_RESETS_PER_DAY,
+  RESET_CODE_MINUTES,
+} from '@/lib/password-reset';
 
 export async function POST(req: Request) {
   try {
-    await initializeDb();
-    const body = await req.json();
-    const parsed = forgotPasswordSchema.safeParse(body);
-
+    const parsed = forgotPasswordSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || 'Datos invalidos' },
+        { error: parsed.error.issues[0]?.message || 'Datos inválidos' },
         { status: 400 }
       );
     }
 
-    const { email } = parsed.data;
+    if (!isEmailConfigured()) {
+      console.error('Recuperación de contraseña: faltan SMTP_USER y SMTP_PASS');
+      return NextResponse.json(
+        { error: 'El envío de correos no está disponible por ahora. Intenta más tarde.' },
+        { status: 503 }
+      );
+    }
 
-    const user = await db.get<{ id: string; name: string; provider: string }>(
-      'SELECT id, name, provider FROM users WHERE email = ?',
-      email
+    await initializeDb();
+    const user = await db.get<{ id: string; email: string }>(
+      'SELECT id, email FROM users WHERE LOWER(email) = ?',
+      parsed.data.email
     );
 
-    // Always return success to prevent email enumeration
-    if (!user) {
-      return NextResponse.json({ ok: true });
-    }
+    // Misma respuesta exista o no la cuenta
+    if (!user) return NextResponse.json({ ok: true });
 
-    // Only allow reset for credentials users
-    if (user.provider !== 'credentials') {
-      return NextResponse.json({ ok: true });
-    }
-
-    // Invalidate previous tokens for this user
-    await db.run(
-      "UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0",
+    const recent = await db.get<{ quarter: number; day: number }>(
+      `SELECT COUNT(CASE WHEN created_at >= datetime('now', '-15 minutes') THEN 1 END) AS quarter,
+              COUNT(*) AS day
+       FROM password_resets WHERE user_id = ? AND created_at >= datetime('now', '-1 day')`,
       user.id
     );
+    if ((recent?.quarter || 0) >= MAX_RESETS_PER_15_MIN || (recent?.day || 0) >= MAX_RESETS_PER_DAY) {
+      return NextResponse.json(
+        { error: 'Pediste demasiados códigos. Espera unos minutos e intenta de nuevo.' },
+        { status: 429 }
+      );
+    }
 
-    // Generate a 6-digit code (easier to type than a UUID)
-    const code = crypto.randomInt(100000, 999999).toString();
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString(); // 15 minutes
+    const id = uuid();
+    const code = createResetCode();
+    const expiresAt = new Date(Date.now() + RESET_CODE_MINUTES * 60 * 1000).toISOString();
 
+    await db.run('UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0', user.id);
     await db.run(
       'INSERT INTO password_resets (id, user_id, token, expires_at) VALUES (?, ?, ?, ?)',
-      uuid(), user.id, code, expiresAt
+      id, user.id, hashResetCode(id, code), expiresAt
     );
 
-    // In development, log the code to the console
-    console.log(`\n========================================`);
-    console.log(`  CODIGO DE RECUPERACION`);
-    console.log(`  Email: ${email}`);
-    console.log(`  Codigo: ${code}`);
-    console.log(`  Expira en 15 minutos`);
-    console.log(`========================================\n`);
-
-    // TODO: In production, send email with the code
-    // await sendEmail(email, 'Recuperar contraseña', `Tu código es: ${code}`);
+    try {
+      await sendPasswordResetEmail(user.email, code);
+    } catch (err) {
+      console.error('No se pudo enviar el correo de recuperación:', (err as Error).message);
+      return NextResponse.json(
+        { error: 'No pudimos enviar el correo. Intenta de nuevo en unos minutos.' },
+        { status: 502 }
+      );
+    }
 
     return NextResponse.json({ ok: true });
   } catch (error) {

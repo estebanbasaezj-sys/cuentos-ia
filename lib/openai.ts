@@ -1,39 +1,42 @@
 import OpenAI from 'openai';
-import Replicate from 'replicate';
-import { buildStoryPrompt, buildImagePrompt } from './prompts';
-import { put } from '@vercel/blob';
-import fs from 'fs/promises';
-import path from 'path';
+import { z } from 'zod';
+import { buildStoryPrompt } from './prompts';
+import { saveMedia } from './storage';
+import type { ImageQuality } from './monetization';
 
+// Modelos vigentes a diciembre de 2026. Antes de cambiarlos, revisar
+// https://developers.openai.com/api/docs/deprecations
+const TEXT_MODEL = process.env.OPENAI_TEXT_MODEL || 'gpt-6-luna';
+const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2.6-flare';
+const AUDIO_MODEL = process.env.OPENAI_AUDIO_MODEL || 'gpt-audio-1.5';
+
+let client: OpenAI | undefined;
 function getOpenAI() {
-  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  // El SDK reintenta solo los 429 y 5xx, respetando Retry-After.
+  client ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 4, timeout: 120_000 });
+  return client;
 }
 
-function getReplicate() {
-  return new Replicate({
-    auth: process.env.REPLICATE_API_TOKEN,
-    useFileOutput: false,
-  });
-}
+// ==================== Texto ====================
 
-interface StoryPage {
-  numero: number;
-  texto: string;
-  descripcion_escena: string;
-}
+const storyResultSchema = z.object({
+  titulo: z.string().min(1),
+  personajes: z
+    .array(
+      z.object({
+        nombre: z.string(),
+        descripcion_visual: z.string(),
+        edad_estimada: z.string().nullish(),
+        genero: z.string().nullish(),
+      })
+    )
+    .nullish(),
+  paginas: z
+    .array(z.object({ texto: z.string().min(1), descripcion_escena: z.string().min(1) }))
+    .min(1),
+});
 
-interface StoryCharacter {
-  nombre: string;
-  descripcion_visual: string;
-  edad_estimada?: string;
-  genero?: string;
-}
-
-interface StoryResult {
-  titulo: string;
-  personajes?: StoryCharacter[];
-  paginas: StoryPage[];
-}
+export type StoryResult = z.infer<typeof storyResultSchema>;
 
 export async function generateStoryText(params: {
   childName: string;
@@ -46,239 +49,124 @@ export async function generateStoryText(params: {
   const pageCounts: Record<string, number> = { corto: 4, medio: 6, largo: 8 };
   const pageCount = pageCounts[params.length] || 4;
 
-  const response = await getOpenAI().chat.completions.create({
-    model: 'gpt-4o-mini',
-    messages: [
-      {
-        role: 'system',
-        content: 'Eres un escritor de cuentos infantiles. Responde SOLO con JSON válido, sin markdown ni bloques de código.',
-      },
-      {
-        role: 'user',
-        content: buildStoryPrompt({ ...params, pageCount }),
-      },
-    ],
-    temperature: 0.7,
-    max_tokens: pageCount > 6 ? 4000 : 3000,
-  });
-
-  const content = response.choices[0]?.message?.content || '';
-  const cleaned = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-
-  try {
-    return JSON.parse(cleaned) as StoryResult;
-  } catch {
-    throw new Error('No se pudo parsear la respuesta de la IA. Intenta de nuevo.');
-  }
-}
-
-export async function generatePageImage(params: {
-  sceneDescription: string;
-  childName: string;
-  ageGroup: string;
-  pageNumber: number;
-  totalPages?: number;
-  artStyle?: string;
-  colorPalette?: string;
-  characterDescriptions?: string;
-}): Promise<string> {
-  const prompt = buildImagePrompt(params);
-
-  // Try Replicate Flux first (much cheaper), fallback to DALL-E
-  if (process.env.REPLICATE_API_TOKEN) {
-    try {
-      const output = await getReplicate().run("black-forest-labs/flux-schnell", {
-        input: {
-          prompt,
-          aspect_ratio: "1:1",
-          num_outputs: 1,
-          output_format: "webp",
-          output_quality: 80,
-          go_fast: true,
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const response = await getOpenAI().chat.completions.create({
+      model: TEXT_MODEL,
+      reasoning_effort: 'low',
+      response_format: { type: 'json_object' },
+      max_completion_tokens: 8000,
+      messages: [
+        {
+          role: 'system',
+          content: 'Eres un escritor de cuentos infantiles. Responde SOLO con JSON válido, sin markdown ni bloques de código.',
         },
-      });
-      const results = output as string[];
-      const url = results[0] || '';
-      if (url) {
-        console.log(`[Replicate] Page ${params.pageNumber} OK`);
-        return url;
-      }
+        { role: 'user', content: buildStoryPrompt({ ...params, pageCount }) },
+      ],
+    });
+
+    try {
+      return storyResultSchema.parse(JSON.parse(response.choices[0]?.message?.content || ''));
     } catch (err) {
-      console.error(`[Replicate] Failed for page ${params.pageNumber}, falling back to DALL-E:`, (err as Error).message);
+      console.error(`[Texto] Respuesta inválida (intento ${attempt}/2):`, (err as Error).message);
     }
   }
-
-  // Fallback: DALL-E 3
-  console.log(`[DALL-E] Generating page ${params.pageNumber}`);
-  const response = await getOpenAI().images.generate({
-    model: 'dall-e-3',
-    prompt,
-    n: 1,
-    size: '1024x1024',
-    quality: 'standard',
-  });
-  return response.data?.[0]?.url || '';
+  throw new Error('No se pudo escribir el cuento. Intenta de nuevo.');
 }
 
-// Generate all images in parallel for faster processing
-export async function generateAllImagesParallel(pages: Array<{
-  sceneDescription: string;
-  childName: string;
-  ageGroup: string;
+// ==================== Imágenes ====================
+
+/** Genera una ilustración, la guarda y devuelve su URL definitiva. */
+export async function generateAndSaveImage(params: {
+  prompt: string;
+  quality: ImageQuality;
+  storyId: string;
   pageNumber: number;
-  totalPages?: number;
-  artStyle?: string;
-  colorPalette?: string;
-  characterDescriptions?: string;
-}>): Promise<Array<{ pageNumber: number; url: string | null; error?: string }>> {
-  const promises = pages.map(async (page) => {
-    try {
-      const url = await generatePageImage(page);
-      return { pageNumber: page.pageNumber, url };
-    } catch (err) {
-      console.error(`Image generation failed for page ${page.pageNumber}:`, err);
-      return { pageNumber: page.pageNumber, url: null, error: (err as Error).message };
-    }
+}): Promise<string> {
+  const response = await getOpenAI().images.generate({
+    model: IMAGE_MODEL,
+    prompt: params.prompt,
+    size: '1024x1024',
+    quality: params.quality === 'high' ? 'medium' : 'low',
+    output_format: 'jpeg',
+    output_compression: 85,
   });
 
-  return Promise.all(promises);
+  const base64 = response.data?.[0]?.b64_json;
+  if (!base64) throw new Error('El proveedor no devolvió ninguna imagen');
+
+  return saveMedia(
+    `images/stories/${params.storyId}/${params.pageNumber}.jpg`,
+    Buffer.from(base64, 'base64'),
+    'image/jpeg'
+  );
 }
 
-export async function downloadAndSaveImage(
-  url: string,
-  storyId: string,
-  pageNumber: number
-): Promise<string> {
-  let imageBuffer: Buffer;
-  let contentType = 'image/png';
-  try {
-    const response = await fetch(url, { cache: 'no-store' });
-    if (!response.ok) {
-      throw new Error(`Image fetch failed with status ${response.status}`);
-    }
-    imageBuffer = Buffer.from(await response.arrayBuffer());
-    const detectedContentType = response.headers.get('content-type');
-    if (detectedContentType?.startsWith('image/')) {
-      contentType = detectedContentType.split(';')[0];
-    } else if (url.toLowerCase().includes('.webp')) {
-      contentType = 'image/webp';
-    } else if (url.toLowerCase().includes('.jpg') || url.toLowerCase().includes('.jpeg')) {
-      contentType = 'image/jpeg';
-    }
-  } catch (err) {
-    console.error('Image fetch failed, using original URL:', err);
-    return url;
-  }
+// ==================== Narración ====================
 
-  const extension =
-    contentType === 'image/webp' ? 'webp' :
-    contentType === 'image/jpeg' ? 'jpg' :
-    'png';
+export type TTSVoice = 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer';
 
-  const shouldTryBlob = Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.VERCEL);
-  if (shouldTryBlob) {
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      try {
-        const blob = await put(`stories/${storyId}/${pageNumber}.${extension}`, imageBuffer, {
-          access: 'public',
-          contentType,
-        });
-        return blob.url;
-      } catch (err) {
-        console.error(`Blob upload failed (attempt ${attempt}/2):`, err);
-      }
-    }
-  }
-
-  // Dev fallback: write to local public directory.
-  if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
-    try {
-      const dir = path.join(process.cwd(), 'public', 'images', 'stories', storyId);
-      await fs.mkdir(dir, { recursive: true });
-      const filePath = path.join(dir, `${pageNumber}.${extension}`);
-      await fs.writeFile(filePath, imageBuffer);
-      console.log(`[Image] Page ${pageNumber} saved locally`);
-      return `/images/stories/${storyId}/${pageNumber}.${extension}`;
-    } catch (err) {
-      console.error('Local image save failed:', err);
-    }
-  }
-
-  // Production-safe fallback: inline data URL (avoids expiring provider URLs).
-  const base64 = imageBuffer.toString('base64');
-  console.warn(`[Image] Falling back to inline data URL for story ${storyId}, page ${pageNumber}`);
-  return `data:${contentType};base64,${base64}`;
+function words(text: string): string[] {
+  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 }
 
-// ==================== TTS (Text-to-Speech) ====================
+/**
+ * El modelo de audio conversa: podría responder al texto en vez de leerlo.
+ * Comparamos la transcripción con el original para no guardar una lectura infiel.
+ */
+export function isFaithfulReading(original: string, transcript: string): boolean {
+  const expected = words(original);
+  const actual = words(transcript);
+  if (!expected.length) return false;
 
-type TTSVoice = 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer';
-
-export async function generatePageAudio(params: {
-  text: string;
-  voice: TTSVoice;
-  speed?: number;
-}): Promise<Buffer> {
-  const response = await getOpenAI().audio.speech.create({
-    model: 'tts-1',
-    voice: params.voice,
-    input: params.text,
-    response_format: 'mp3',
-    speed: params.speed ?? 1.0,
-  });
-
-  const arrayBuffer = await response.arrayBuffer();
-  return Buffer.from(arrayBuffer);
+  // Distancia de edición entre palabras
+  let prev = Array.from({ length: actual.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= expected.length; i += 1) {
+    const row = [i];
+    for (let j = 1; j <= actual.length; j += 1) {
+      row[j] = Math.min(
+        prev[j] + 1,
+        row[j - 1] + 1,
+        prev[j - 1] + (expected[i - 1] === actual[j - 1] ? 0 : 1)
+      );
+    }
+    prev = row;
+  }
+  return prev[actual.length] <= Math.max(1, Math.floor(expected.length * 0.05));
 }
 
+/** Narra una página, la guarda y devuelve la URL del audio. */
 export async function generateAndSavePageAudio(params: {
   text: string;
   voice: TTSVoice;
-  speed?: number;
   storyId: string;
   pageNumber: number;
 }): Promise<string> {
-  const audioBuffer = await generatePageAudio({
-    text: params.text,
-    voice: params.voice,
-    speed: params.speed,
-  });
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const response = await getOpenAI().chat.completions.create({
+      model: AUDIO_MODEL,
+      modalities: ['text', 'audio'],
+      audio: { voice: params.voice, format: 'mp3' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Eres un narrador de cuentos infantiles en español latinoamericano, cálido y expresivo. ' +
+            'Lee en voz alta, palabra por palabra, el texto entre <texto> y </texto>. ' +
+            'No agregues, omitas, respondas ni comentes nada.',
+        },
+        { role: 'user', content: `<texto>${params.text}</texto>` },
+      ],
+    });
 
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
-    const blob = await put(
-      `stories/${params.storyId}/audio/${params.pageNumber}.mp3`,
-      audioBuffer,
-      { access: 'public', contentType: 'audio/mpeg' }
-    );
-    console.log(`[TTS] Page ${params.pageNumber} audio saved to Blob`);
-    return blob.url;
-  }
-
-  // Fallback: save to local public/ directory (dev mode)
-  const dir = path.join(process.cwd(), 'public', 'audio', 'stories', params.storyId);
-  await fs.mkdir(dir, { recursive: true });
-  const filePath = path.join(dir, `${params.pageNumber}.mp3`);
-  await fs.writeFile(filePath, audioBuffer);
-  console.log(`[TTS] Page ${params.pageNumber} audio saved locally`);
-  return `/audio/stories/${params.storyId}/${params.pageNumber}.mp3`;
-}
-
-export async function generateAllAudioParallel(pages: Array<{
-  text: string;
-  pageNumber: number;
-  storyId: string;
-  voice: TTSVoice;
-  speed?: number;
-}>): Promise<Array<{ pageNumber: number; url: string | null; error?: string }>> {
-  const promises = pages.map(async (page) => {
-    try {
-      const url = await generateAndSavePageAudio(page);
-      return { pageNumber: page.pageNumber, url };
-    } catch (err) {
-      console.error(`TTS failed for page ${page.pageNumber}:`, err);
-      return { pageNumber: page.pageNumber, url: null, error: (err as Error).message };
+    const audio = response.choices[0]?.message?.audio;
+    if (audio?.data && isFaithfulReading(params.text, audio.transcript)) {
+      return saveMedia(
+        `audio/stories/${params.storyId}/${params.pageNumber}.mp3`,
+        Buffer.from(audio.data, 'base64'),
+        'audio/mpeg'
+      );
     }
-  });
-
-  return Promise.all(promises);
+    console.warn(`[Narración] Lectura infiel en página ${params.pageNumber} (intento ${attempt}/3)`);
+  }
+  throw new Error('No se obtuvo una lectura fiel del texto');
 }

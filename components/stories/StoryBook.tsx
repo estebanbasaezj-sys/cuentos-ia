@@ -1,18 +1,18 @@
 "use client";
 
-import React, { useRef, useCallback, useState, useEffect, forwardRef } from "react";
+import React, { useRef, useCallback, useMemo, useState, useEffect, forwardRef } from "react";
 import HTMLFlipBook from "react-pageflip";
-import type { Page as StoryPage } from "@/types";
+import type { ReaderPage } from "@/types";
 
 interface StoryBookProps {
   title: string;
   childName: string;
   authorName?: string;
   dedication?: string;
-  pages: StoryPage[];
+  pages: ReaderPage[];
   coverImageUrl?: string;
-  onPageChange?: (storyPageIndex: number) => void;
-  onBookPageChange?: (bookPageIndex: number) => void;
+  /** Indices de las paginas del cuento a la vista (vacio en portada y contraportada) */
+  onVisiblePagesChange?: (visible: number[], atEnd: boolean) => void;
   /** When this changes, the book flips to the specified story page index */
   goToPage?: { page: number; id: number } | null;
 }
@@ -35,8 +35,7 @@ export default function StoryBook({
   dedication,
   pages,
   coverImageUrl,
-  onPageChange,
-  onBookPageChange,
+  onVisiblePagesChange,
   goToPage,
 }: StoryBookProps) {
   const bookRef = useRef<typeof HTMLFlipBook>(null);
@@ -95,21 +94,26 @@ export default function StoryBook({
   const handleFlip = useCallback(
     (e: { data: number }) => {
       playFlipSound();
-      onBookPageChange?.(e.data);
-      // e.data = book page index: 0=cover, 1=endpaper, 2+=content pages
-      const storyIndex = Math.max(0, e.data - 2);
-      onPageChange?.(storyIndex);
+      // e.data = primera hoja a la vista: 0=portada, 1=guarda, 2+=paginas del cuento.
+      // Con el libro abierto (landscape) tambien se ve la hoja siguiente.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const isSpread = (bookRef.current as any)?.pageFlip()?.getOrientation() === "landscape";
+      const bookPages = isSpread && e.data > 0 ? [e.data, e.data + 1] : [e.data];
+      const visible = bookPages.map((p) => p - 2).filter((p) => p >= 0 && p < pages.length);
+      onVisiblePagesChange?.(visible, e.data >= pages.length + 2);
     },
-    [playFlipSound, onBookPageChange, onPageChange]
+    [playFlipSound, onVisiblePagesChange, pages.length]
   );
 
   const effectiveCoverImage = coverImageUrl || pages[0]?.image_url;
   const effectiveDedication =
     dedication || `Para ${childName}, con todo mi amor`;
 
-  return (
-    <div className="story-book-wrapper flex flex-col items-center">
-      {/* @ts-expect-error react-pageflip has incomplete TS types */}
+  // Si el libro se vuelve a dibujar mientras pasa la hoja, react-pageflip cancela la
+  // animacion y vuelve a la pagina anterior. Por eso solo cambia con su contenido.
+  const book = useMemo(
+    () => (
+      // @ts-expect-error react-pageflip has incomplete TS types
       <HTMLFlipBook
         ref={bookRef}
         width={dimensions.width}
@@ -273,6 +277,13 @@ export default function StoryBook({
           </div>
         </BookPage>
       </HTMLFlipBook>
+    ),
+    [title, authorName, pages, effectiveCoverImage, effectiveDedication, brokenImages, dimensions, handleFlip, handleImageError]
+  );
+
+  return (
+    <div className="story-book-wrapper flex flex-col items-center">
+      {book}
 
       {/* Navigation hint */}
       <p className="text-xs text-gray-400 mt-4 font-heading text-center select-none">

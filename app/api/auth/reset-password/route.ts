@@ -2,47 +2,58 @@ import { NextResponse } from 'next/server';
 import { hash } from 'bcryptjs';
 import db, { initializeDb } from '@/lib/db';
 import { resetPasswordSchema } from '@/lib/validators';
+import { matchesResetCode, MAX_RESET_ATTEMPTS } from '@/lib/password-reset';
+
+const INVALID = 'Código inválido o vencido. Revisa el correo o pide uno nuevo.';
 
 export async function POST(req: Request) {
   try {
     await initializeDb();
-    const body = await req.json();
-    const parsed = resetPasswordSchema.safeParse(body);
-
+    const parsed = resetPasswordSchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || 'Datos invalidos' },
+        { error: parsed.error.issues[0]?.message || 'Datos inválidos' },
         { status: 400 }
       );
     }
 
-    const { token, password } = parsed.data;
-
-    const reset = await db.get<{ id: string; user_id: string; expires_at: string; used: number }>(
-      'SELECT id, user_id, expires_at, used FROM password_resets WHERE token = ?',
-      token
+    const { email, token, password } = parsed.data;
+    const reset = await db.get<{ id: string; user_id: string; token: string; expires_at: string }>(
+      `SELECT r.id, r.user_id, r.token, r.expires_at
+       FROM password_resets r JOIN users u ON u.id = r.user_id
+       WHERE LOWER(u.email) = ? AND r.used = 0
+       ORDER BY r.created_at DESC LIMIT 1`,
+      email
     );
 
-    if (!reset) {
-      return NextResponse.json({ error: 'Codigo invalido o expirado' }, { status: 400 });
+    if (!reset || new Date(reset.expires_at) < new Date()) {
+      return NextResponse.json({ error: INVALID }, { status: 400 });
     }
 
-    if (reset.used) {
-      return NextResponse.json({ error: 'Este codigo ya fue utilizado' }, { status: 400 });
+    // Se cuenta el intento antes de comparar, para que no sirva probar en paralelo
+    const counted = await db.run(
+      'UPDATE password_resets SET attempts = attempts + 1 WHERE id = ? AND used = 0 AND attempts < ?',
+      reset.id, MAX_RESET_ATTEMPTS
+    );
+    if (!counted) {
+      return NextResponse.json(
+        { error: 'Demasiados intentos con este código. Pide uno nuevo.' },
+        { status: 429 }
+      );
     }
 
-    if (new Date(reset.expires_at) < new Date()) {
-      return NextResponse.json({ error: 'El codigo ha expirado. Solicita uno nuevo.' }, { status: 400 });
+    if (!matchesResetCode(reset.id, token, reset.token)) {
+      return NextResponse.json({ error: INVALID }, { status: 400 });
     }
 
-    // Hash new password and update user
     const passwordHash = await hash(password, 12);
-    await db.run('UPDATE users SET password_hash = ?, updated_at = datetime(?) WHERE id = ?',
-      passwordHash, new Date().toISOString(), reset.user_id
-    );
+    const claimed = await db.run('UPDATE password_resets SET used = 1 WHERE id = ? AND used = 0', reset.id);
+    if (!claimed) return NextResponse.json({ error: INVALID }, { status: 400 });
 
-    // Mark token as used
-    await db.run('UPDATE password_resets SET used = 1 WHERE id = ?', reset.id);
+    await db.run(
+      "UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?",
+      passwordHash, reset.user_id
+    );
 
     return NextResponse.json({ ok: true });
   } catch (error) {

@@ -45,6 +45,9 @@ export interface Page {
   updated_at: string;
 }
 
+/** Lo mínimo que necesita el lector; es lo único que se envía en un enlace compartido. */
+export type ReaderPage = Pick<Page, 'id' | 'page_number' | 'text' | 'image_url' | 'audio_url'>;
+
 export interface Share {
   id: string;
   story_id: string;

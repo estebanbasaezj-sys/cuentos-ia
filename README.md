@@ -20,13 +20,26 @@ Copia `.env.example` a `.env.local` y completa las claves:
 
 | Variable | Uso |
 |---|---|
-| `OPENAI_API_KEY` | Texto del cuento y moderación |
-| `REPLICATE_API_TOKEN` | Ilustraciones |
+| `OPENAI_API_KEY` | Texto, ilustraciones y narración |
+| `SMTP_USER`, `SMTP_PASS` | Correo que envía los códigos para recuperar la contraseña (ver abajo) |
 | `NEXTAUTH_SECRET`, `NEXTAUTH_URL` | Sesiones |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Inicio de sesión con Google (opcional) |
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base de datos en producción (sin ellas usa SQLite en `data/`) |
 | `BLOB_READ_WRITE_TOKEN` | Imágenes y audio en Vercel Blob (producción) |
 | `NEXT_PUBLIC_APP_URL` | URL pública de la app |
+
+### Correo de recuperación de contraseña
+
+Por defecto usa Gmail (`smtp.gmail.com:465`): `SMTP_USER` es la cuenta y `SMTP_PASS` una
+[contraseña de aplicación](https://myaccount.google.com/apppasswords), no la clave normal de la cuenta.
+Para otro proveedor: `SMTP_HOST`, `SMTP_PORT` y `EMAIL_FROM`. Sin estas variables la app avisa que el
+envío no está disponible; los códigos nunca se escriben en los registros.
+
+### Modelos de OpenAI
+
+Están en `lib/openai.ts` y se pueden cambiar sin tocar código con `OPENAI_TEXT_MODEL`, `OPENAI_IMAGE_MODEL` y
+`OPENAI_AUDIO_MODEL`. OpenAI retira modelos con frecuencia: si las imágenes, el texto o la voz dejan de
+funcionar, revisa primero la [lista de retiros](https://developers.openai.com/api/docs/deprecations).
 
 ## Publicación (GitHub + Vercel)
 
@@ -46,9 +59,10 @@ Copia `.env.example` a `.env.local` y completa las claves:
 |---|---|
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base de datos Turso (usuarios, cuentos, créditos) |
 | `BLOB_READ_WRITE_TOKEN` (también Preview y Development) | Vercel Blob: imágenes y audio de los cuentos |
-| `OPENAI_API_KEY`, `REPLICATE_API_TOKEN` | Texto, voz e ilustraciones |
+| `OPENAI_API_KEY` | Texto, voz e ilustraciones |
+| `SMTP_USER`, `SMTP_PASS` | Correo para recuperar contraseñas |
 | `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_APP_NAME` | Sesiones y URL pública |
-| `FAL_KEY` | Definida en Vercel, pero el código actual no la usa |
+| `FAL_KEY`, `REPLICATE_API_TOKEN` | Definidas en Vercel, pero el código actual no las usa |
 
 Los datos viven en Turso y en Blob, no en la publicación: publicar o volver atrás no los modifica.
 Para cambiar una clave: Vercel → Settings → Environment Variables (o `vercel env add <NOMBRE> production --force`)

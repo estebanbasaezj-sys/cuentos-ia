@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sofia-v3';
+const CACHE_NAME = 'sofia-v4';
 const STATIC_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
@@ -6,67 +6,42 @@ const STATIC_ASSETS = [
   '/apple-touch-icon.png',
 ];
 
-// Install: cache static assets
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    })
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
   self.skipWaiting();
 });
 
-// Activate: clean ALL old caches
+// Borra las cachés de versiones anteriores
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-      );
-    })
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-// Fetch: network first for everything except images
+// Solo se guardan los íconos y fuentes propios. Las páginas (contenido privado), las
+// ilustraciones y los audios van siempre a la red, para no dejar guardada una respuesta fallida.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-
-  // Skip non-GET requests
   if (request.method !== 'GET') return;
 
-  // Skip API requests and auth
-  if (request.url.includes('/api/')) return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (!/^\/(icons|fonts)\/|^\/(manifest\.json|apple-touch-icon\.png)$/.test(url.pathname)) return;
 
-  // Skip _next JS/CSS chunks — always go to network (essential for dev and updates)
-  if (request.url.includes('/_next/')) return;
-
-  // For navigation requests: network first, fallback to cache
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+  event.respondWith(
+    caches.match(request).then(
+      (cached) =>
+        cached ||
+        fetch(request).then((response) => {
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match('/')))
-    );
-    return;
-  }
-
-  // For images/fonts only: cache first, fallback to network
-  if (request.url.match(/\.(png|jpg|jpeg|svg|gif|ico|woff2?|webp)$/)) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          return response;
-        });
-      })
-    );
-    return;
-  }
+    )
+  );
 });

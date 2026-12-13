@@ -37,13 +37,17 @@ export default function EditarCuentoPage() {
       text: editedTexts[p.id] || p.text,
     }));
 
-    await fetch(`/api/stories/${storyId}`, {
+    const res = await fetch(`/api/stories/${storyId}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pages }),
-    });
+    }).catch(() => null);
 
     setSaving(false);
+    if (!res?.ok) {
+      alert("No se pudieron guardar los cambios. Intenta de nuevo.");
+      return;
+    }
     router.push(`/cuento/${storyId}`);
   };
 
@@ -56,15 +60,16 @@ export default function EditarCuentoPage() {
         body: JSON.stringify({ pageId }),
       });
       const data = await res.json();
-      if (data.imageUrl && story) {
-        setStory({
-          ...story,
-          pages: story.pages.map((p) =>
-            p.id === pageId ? { ...p, image_url: data.imageUrl } : p
-          ),
-        });
-      }
-    } catch { /* ignore */ }
+      if (!res.ok) throw new Error(data.error);
+      setStory((prev) => prev && {
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id === pageId ? { ...p, image_url: data.imageUrl } : p
+        ),
+      });
+    } catch (err) {
+      alert((err as Error).message || "No se pudo crear la imagen. Intenta de nuevo.");
+    }
     setRegenerating(null);
   };
 
@@ -127,7 +132,7 @@ export default function EditarCuentoPage() {
                 className="text-xs font-heading font-bold text-brand-600 hover:text-brand-800 flex items-center gap-1 transition-colors disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${regenerating === page.id ? "animate-spin" : ""}`} />
-                {regenerating === page.id ? "Regenerando..." : "Regenerar imagen"}
+                {regenerating === page.id ? "Creando..." : page.image_url ? "Regenerar imagen" : "Crear imagen"}
               </button>
             </div>
 

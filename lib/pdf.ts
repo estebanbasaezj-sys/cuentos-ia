@@ -1,12 +1,21 @@
 import { jsPDF, GState } from 'jspdf';
+import fs from 'fs/promises';
+import path from 'path';
 import type { Story, Page } from '@/types';
 
-async function fetchImageAsBase64(url: string): Promise<string | null> {
+async function loadImage(url: string): Promise<{ data: Uint8Array; format: string } | null> {
   try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    const buffer = Buffer.from(await response.arrayBuffer());
-    return `data:image/png;base64,${buffer.toString('base64')}`;
+    let data: Buffer;
+    if (url.startsWith('/')) {
+      data = await fs.readFile(path.join(process.cwd(), 'public', url)); // desarrollo local
+    } else {
+      const response = await fetch(url);
+      if (!response.ok) return null;
+      data = Buffer.from(await response.arrayBuffer());
+    }
+    const isJpeg = data[0] === 0xff && data[1] === 0xd8;
+    const isWebp = data.toString('latin1', 8, 12) === 'WEBP';
+    return { data: new Uint8Array(data), format: isJpeg ? 'JPEG' : isWebp ? 'WEBP' : 'PNG' };
   } catch {
     return null;
   }
@@ -63,9 +72,9 @@ export async function generateStoryPDF(
     // Fetch image from URL and embed in PDF
     if (page.image_url) {
       try {
-        const base64 = await fetchImageAsBase64(page.image_url);
-        if (base64) {
-          doc.addImage(base64, 'PNG', 20, 15, 170, 120);
+        const image = await loadImage(page.image_url);
+        if (image) {
+          doc.addImage(image.data, image.format, 40, 12, 130, 130); // las ilustraciones son cuadradas
         }
       } catch {
         // Skip image if it fails

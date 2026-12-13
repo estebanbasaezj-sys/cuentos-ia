@@ -1,3 +1,5 @@
+import { ART_STYLES, COLOR_PALETTES } from './constants';
+
 export function buildStoryPrompt(params: {
   childName: string;
   ageGroup: string;
@@ -67,8 +69,8 @@ export function buildImagePrompt(params: {
   colorPalette?: string;
   characterDescriptions?: string;
 }): string {
-  const stylePrompt = params.artStyle || 'watercolor illustration, soft brushstrokes, gentle color washes';
-  const colorPrompt = params.colorPalette || 'warm color palette with oranges, yellows, and reds';
+  const stylePrompt = (ART_STYLES.find((s) => s.value === params.artStyle) || ART_STYLES[0]).prompt;
+  const colorPrompt = (COLOR_PALETTES.find((c) => c.value === params.colorPalette) || COLOR_PALETTES[0]).prompt;
 
   let charBlock: string;
   if (params.characterDescriptions) {

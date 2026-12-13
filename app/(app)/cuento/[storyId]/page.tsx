@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import {
   PenTool,
   Download,
@@ -13,28 +12,21 @@ import {
   Copy,
   Volume2,
   Loader2,
+  Palette,
 } from "lucide-react";
 import type { StoryWithPages, GateResult } from "@/types";
 import { CREDIT_COSTS } from "@/lib/monetization";
 import Paywall from "@/components/Paywall";
 import VoicePickerModal from "@/components/stories/VoicePickerModal";
-import StoryAudioPlayer from "@/components/stories/StoryAudioPlayer";
-
-// Dynamic import to avoid SSR issues (react-pageflip uses window)
-const StoryBook = dynamic(() => import("@/components/stories/StoryBook"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center py-20">
-      <Loader2 className="w-8 h-8 animate-spin text-brand-400" />
-    </div>
-  ),
-});
+import StoryReader from "@/components/stories/StoryReader";
+import { useUsage } from "@/components/UsageProvider";
 
 export default function CuentoPage() {
   const { storyId } = useParams<{ storyId: string }>();
   const router = useRouter();
   const [story, setStory] = useState<StoryWithPages | null>(null);
-  const [currentPage, setCurrentPage] = useState(0);
+  const [imagesLoading, setImagesLoading] = useState(false);
+  const { usage } = useUsage();
   const [loading, setLoading] = useState(true);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [showShare, setShowShare] = useState(false);
@@ -44,10 +36,7 @@ export default function CuentoPage() {
   const [showVoicePicker, setShowVoicePicker] = useState(false);
   const [narrationLoading, setNarrationLoading] = useState(false);
   const [showPaywall, setShowPaywall] = useState(false);
-  const [paywallGate, setPaywallGate] = useState<GateResult>({ allowed: false, reason: "premium_narration", paywallType: "upgrade" });
-  const [goToPage, setGoToPage] = useState<{ page: number; id: number } | null>(null);
-  const [currentBookPage, setCurrentBookPage] = useState(0);
-  const flipIdRef = useRef(0);
+  const [paywallGate, setPaywallGate] = useState<GateResult>({ allowed: false, reason: "premium_feature", paywallType: "upgrade" });
 
   useEffect(() => {
     fetch(`/api/stories/${storyId}`)
@@ -56,8 +45,10 @@ export default function CuentoPage() {
       .catch(() => setLoading(false));
   }, [storyId]);
 
-  const hasNarration = story?.pages?.some((p) => p.audio_url) ?? false;
-  const currentAudioUrl = story?.pages?.[currentPage]?.audio_url ?? null;
+  const pagesWithoutAudio = story?.pages?.filter((p) => !p.audio_url) ?? [];
+  const pagesWithoutImage = story?.pages?.filter((p) => !p.image_url) ?? [];
+  const fullyNarrated = !!story?.pages?.length && pagesWithoutAudio.length === 0;
+  const partlyNarrated = !fullyNarrated && pagesWithoutAudio.length < (story?.pages?.length ?? 0);
 
   // Parse traits for author/dedication
   const traits = useMemo(() => {
@@ -66,7 +57,7 @@ export default function CuentoPage() {
   }, [story?.traits]);
 
   const handleNarrate = () => {
-    if (hasNarration) return;
+    if (fullyNarrated) return;
     setShowVoicePicker(true);
   };
 
@@ -77,17 +68,17 @@ export default function CuentoPage() {
       const res = await fetch(`/api/stories/${storyId}/narrate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ voice, speed: 1.0 }),
+        body: JSON.stringify({ voice }),
       });
       if (res.status === 403) {
         const data = await res.json();
-        setPaywallGate(data.gate || { allowed: false, reason: data.reason || "premium_narration", paywallType: data.paywallType || "upgrade" });
+        if (data.gate) setPaywallGate(data.gate);
         setShowPaywall(true);
         setNarrationLoading(false);
         return;
       }
-      if (!res.ok) throw new Error("Error al narrar");
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
       setStory((prev) => {
         if (!prev) return prev;
         const updatedPages = prev.pages.map((p) => {
@@ -96,24 +87,54 @@ export default function CuentoPage() {
         });
         return { ...prev, pages: updatedPages, narration_voice: voice };
       });
-    } catch {
-      alert("Error generando la narracion. Intenta de nuevo.");
+      if (data.pagesFailed > 0) {
+        alert(`Faltaron ${data.pagesFailed} paginas por narrar. Presiona "Completar narracion" para terminar.`);
+      }
+    } catch (err) {
+      alert((err as Error).message || "Error generando la narracion. Intenta de nuevo.");
     }
     setNarrationLoading(false);
   };
 
-  // Audio player requests page change → flip the book visually.
-  // Do NOT set currentPage here — the onFlip callback in StoryBook will
-  // update it once the flip animation completes, which then triggers the new audio.
-  const handleAudioPageChange = useCallback((page: number) => {
-    const normalizedPage = currentBookPage < 2 ? 0 : page;
-    setGoToPage({ page: normalizedPage, id: ++flipIdRef.current });
-  }, [currentBookPage]);
+  // Crea las ilustraciones que fallaron al generar el cuento
+  const handleMissingImages = async () => {
+    setImagesLoading(true);
+    let failed = 0;
+    let blocked = false;
+    await Promise.all(
+      pagesWithoutImage.map(async (page) => {
+        try {
+          const res = await fetch(`/api/stories/${storyId}/regenerate-image`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pageId: page.id }),
+          });
+          const data = await res.json();
+          if (res.status === 403 && data.gate) {
+            blocked = true;
+            setPaywallGate(data.gate);
+            setShowPaywall(true);
+            return;
+          }
+          if (!res.ok) throw new Error(data.error);
+          setStory((prev) => prev && {
+            ...prev,
+            pages: prev.pages.map((p) => (p.id === page.id ? { ...p, image_url: data.imageUrl } : p)),
+          });
+        } catch {
+          failed += 1;
+        }
+      })
+    );
+    setImagesLoading(false);
+    if (failed > 0 && !blocked) alert(`No se pudieron crear ${failed} ilustraciones. Intenta de nuevo en un momento.`);
+  };
 
   const handleDownloadPDF = async () => {
     setPdfLoading(true);
     try {
       const res = await fetch(`/api/stories/${storyId}/pdf`, { method: "POST" });
+      if (!res.ok) throw new Error();
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -121,7 +142,9 @@ export default function CuentoPage() {
       a.download = `${story?.title || "cuento"}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch { /* ignore */ }
+    } catch {
+      alert("No se pudo generar el PDF. Intenta de nuevo.");
+    }
     setPdfLoading(false);
   };
 
@@ -134,6 +157,8 @@ export default function CuentoPage() {
     const data = await res.json();
     if (data.shareUrl) {
       setShareUrl(data.shareUrl);
+    } else {
+      alert("No se pudo crear el enlace. Intenta de nuevo.");
     }
   };
 
@@ -181,7 +206,7 @@ export default function CuentoPage() {
   }
 
   return (
-    <div className={`max-w-4xl mx-auto ${hasNarration ? "pb-32" : "pb-20"}`}>
+    <div className="max-w-4xl mx-auto pb-20">
       {/* Header */}
       <div className="mb-4 md:mb-6">
         <div className="mb-3">
@@ -206,16 +231,16 @@ export default function CuentoPage() {
             {pdfLoading ? "Generando..." : "PDF"}
           </button>
           <button
-            onClick={hasNarration ? undefined : handleNarrate}
-            className={`btn-secondary !py-2.5 !px-4 text-sm flex items-center gap-1.5 flex-shrink-0 ${hasNarration ? "!border-green-300 !text-green-700 !bg-green-50" : ""}`}
-            disabled={narrationLoading}
+            onClick={handleNarrate}
+            className={`btn-secondary !py-2.5 !px-4 text-sm flex items-center gap-1.5 flex-shrink-0 ${fullyNarrated ? "!border-green-300 !text-green-700 !bg-green-50" : ""}`}
+            disabled={narrationLoading || fullyNarrated}
           >
             {narrationLoading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <Volume2 className="w-4 h-4" />
             )}
-            {narrationLoading ? "Narrando..." : hasNarration ? "Narrado" : "Narrar"}
+            {narrationLoading ? "Narrando..." : fullyNarrated ? "Narrado" : partlyNarrated ? "Completar narracion" : "Narrar"}
           </button>
           <button
             onClick={() => setShowShare(!showShare)}
@@ -260,18 +285,32 @@ export default function CuentoPage() {
         </div>
       )}
 
+      {pagesWithoutImage.length > 0 && (
+        <div className="card mb-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <p className="text-sm text-gray-600">
+            {pagesWithoutImage.length === 1
+              ? "Falta 1 ilustracion en este cuento."
+              : `Faltan ${pagesWithoutImage.length} ilustraciones en este cuento.`}
+          </p>
+          <button
+            onClick={handleMissingImages}
+            disabled={imagesLoading}
+            className="btn-primary text-sm !py-2 flex items-center gap-2 flex-shrink-0"
+          >
+            {imagesLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Palette className="w-4 h-4" />}
+            {imagesLoading ? "Ilustrando..." : "Crear ilustraciones"}
+          </button>
+        </div>
+      )}
+
       {/* Story Book */}
       <div className="my-6">
-        <StoryBook
+        <StoryReader
           title={story.title || "Mi Cuento"}
           childName={story.child_name}
           authorName={traits?.authorName}
           dedication={traits?.dedication}
           pages={story.pages}
-          coverImageUrl={story.pages[0]?.image_url || undefined}
-          onPageChange={(storyIndex) => setCurrentPage(storyIndex)}
-          onBookPageChange={setCurrentBookPage}
-          goToPage={goToPage}
         />
       </div>
 
@@ -314,8 +353,8 @@ export default function CuentoPage() {
       {/* Voice picker modal */}
       {showVoicePicker && story && (
         <VoicePickerModal
-          pageCount={story.pages.length}
-          creditCostPerPage={CREDIT_COSTS.narratePerPage}
+          pageCount={pagesWithoutAudio.length}
+          creditCostPerPage={usage?.planType === "premium" ? CREDIT_COSTS.narratePerPage : 0}
           onConfirm={handleNarrateConfirm}
           onClose={() => setShowVoicePicker(false)}
         />
@@ -324,16 +363,6 @@ export default function CuentoPage() {
       {/* Paywall modal */}
       {showPaywall && (
         <Paywall gate={paywallGate} onClose={() => setShowPaywall(false)} />
-      )}
-
-      {/* Sticky audio player — always visible when narration exists */}
-      {hasNarration && (
-        <StoryAudioPlayer
-          audioUrl={currentAudioUrl}
-          currentPage={currentPage}
-          totalPages={story.pages.length}
-          onPageChange={handleAudioPageChange}
-        />
       )}
     </div>
   );

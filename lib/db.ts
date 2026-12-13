@@ -39,9 +39,11 @@ export const db = {
     return result.rows.map(row => toPlainObject<T>(row));
   },
 
-  async run(sql: string, ...params: unknown[]): Promise<void> {
+  /** Devuelve el número de filas modificadas. */
+  async run(sql: string, ...params: unknown[]): Promise<number> {
     const client = getClient();
-    await client.execute({ sql, args: params as InValue[] });
+    const result = await client.execute({ sql, args: params as InValue[] });
+    return result.rowsAffected;
   },
 
   async execute(sql: string): Promise<void> {
@@ -172,6 +174,7 @@ export async function initializeDb() {
     "ALTER TABLE stories ADD COLUMN image_quality TEXT DEFAULT 'standard'",
     "ALTER TABLE pages ADD COLUMN audio_url TEXT DEFAULT NULL",
     "ALTER TABLE stories ADD COLUMN narration_voice TEXT DEFAULT NULL",
+    "ALTER TABLE password_resets ADD COLUMN attempts INTEGER DEFAULT 0",
     "ALTER TABLE stories ADD COLUMN content_type TEXT DEFAULT 'cuento'",
   ];
   for (const stmt of migrations) {

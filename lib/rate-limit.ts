@@ -10,10 +10,10 @@ export async function checkUsage(userId: string): Promise<UsageInfo> {
   const admin = !!user && isAdminEmail(user.email);
 
   const weekResult = await db.get<{ cnt: number }>(
-    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND created_at >= datetime('now', '-7 days')", userId
+    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND created_at >= datetime('now', '-7 days')", userId
   );
   const monthResult = await db.get<{ cnt: number }>(
-    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND created_at >= datetime('now', 'start of month')", userId
+    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND created_at >= datetime('now', 'start of month')", userId
   );
   const libraryResult = await db.get<{ cnt: number }>(
     "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status = 'ready'", userId

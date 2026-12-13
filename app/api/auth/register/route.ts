@@ -19,7 +19,7 @@ export async function POST(req: Request) {
 
     const { name, email, password } = parsed.data;
 
-    const existing = await db.get('SELECT id FROM users WHERE email = ?', email);
+    const existing = await db.get('SELECT id FROM users WHERE LOWER(email) = ?', email);
     if (existing) {
       return NextResponse.json({ error: 'Ya existe una cuenta con ese correo' }, { status: 409 });
     }

@@ -7,7 +7,7 @@ import { KeyRound, ArrowLeft, AlertCircle, CheckCircle, Loader2, Eye, EyeOff } f
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
-  const emailHint = searchParams.get("email") || "";
+  const [email, setEmail] = useState(searchParams.get("email") || "");
 
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -37,7 +37,7 @@ function ResetPasswordForm() {
       const res = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: code.trim(), password }),
+        body: JSON.stringify({ email, token: code.trim(), password }),
       });
 
       const data = await res.json();
@@ -86,7 +86,7 @@ function ResetPasswordForm() {
         </div>
         <h1 className="text-2xl font-display font-bold text-gradient">Restablecer contrasena</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Ingresa el codigo que recibiste{emailHint && ` en ${emailHint}`}
+          Ingresa el codigo que recibiste por correo
         </p>
       </div>
 
@@ -98,6 +98,17 @@ function ResetPasswordForm() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="label-field">Correo electronico</label>
+          <input
+            type="email"
+            className="input-field"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="tu@correo.com"
+            required
+          />
+        </div>
         <div>
           <label className="label-field">Codigo de recuperacion</label>
           <input

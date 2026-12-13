@@ -1,6 +1,7 @@
 import db from './db';
 import { getOrCreateWallet, canAfford } from './wallet';
 import { FREE_LIMITS, PREMIUM_LIMITS, estimateStoryCost, isStylePremium, isLengthPremium, CREDIT_COSTS, isAdminEmail, estimateNarrationCost } from './monetization';
+import { countEventsToday } from './telemetry';
 import type { GateResult } from '@/types';
 import type { ImageQuality } from './monetization';
 
@@ -87,7 +88,11 @@ export async function canRegenerateImage(userId: string): Promise<GateResult> {
   if (await isAdminUser(userId)) return { allowed: true };
   const wallet = await getOrCreateWallet(userId);
   if (wallet.plan_type === 'free') {
-    return { allowed: true }; // Free users can regen (no credit cost)
+    const used = await countEventsToday('image_regenerated', userId);
+    if (used >= FREE_LIMITS.imageRegenerationsPerDay) {
+      return { allowed: false, reason: 'daily_images', paywallType: 'info' };
+    }
+    return { allowed: true };
   }
   const cost = CREDIT_COSTS.generateImageHigh;
   if (!canAfford(wallet, cost)) {
@@ -98,7 +103,7 @@ export async function canRegenerateImage(userId: string): Promise<GateResult> {
 
 export async function countStoriesThisDay(userId: string): Promise<number> {
   const result = await db.get<{ cnt: number }>(
-    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND created_at >= datetime('now', 'start of day')",
+    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND created_at >= datetime('now', 'start of day')",
     userId
   );
   return result?.cnt || 0;
@@ -106,7 +111,7 @@ export async function countStoriesThisDay(userId: string): Promise<number> {
 
 async function countStoriesThisWeek(userId: string): Promise<number> {
   const result = await db.get<{ cnt: number }>(
-    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND created_at >= datetime('now', '-7 days')",
+    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND created_at >= datetime('now', '-7 days')",
     userId
   );
   return result?.cnt || 0;
@@ -116,7 +121,11 @@ export async function canNarrateStory(userId: string, pageCount: number): Promis
   if (await isAdminUser(userId)) return { allowed: true };
   const wallet = await getOrCreateWallet(userId);
   if (wallet.plan_type === 'free') {
-    return { allowed: false, reason: 'premium_narration', paywallType: 'upgrade' };
+    const used = await countEventsToday('narration_generated', userId);
+    if (used >= FREE_LIMITS.narrationsPerDay) {
+      return { allowed: false, reason: 'daily_narrations', paywallType: 'info' };
+    }
+    return { allowed: true };
   }
   const cost = estimateNarrationCost(pageCount);
   if (!canAfford(wallet, cost)) {
@@ -127,7 +136,7 @@ export async function canNarrateStory(userId: string, pageCount: number): Promis
 
 export async function countStoriesThisMonth(userId: string): Promise<number> {
   const result = await db.get<{ cnt: number }>(
-    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND created_at >= datetime('now', 'start of month')",
+    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND created_at >= datetime('now', 'start of month')",
     userId
   );
   return result?.cnt || 0;

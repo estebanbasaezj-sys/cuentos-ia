@@ -21,6 +21,9 @@ export const FREE_LIMITS = {
   allowedArtStyleValues: ['watercolor', 'cartoon'] as string[],
   pdfWatermark: true,
   imageQuality: 'standard' as ImageQuality,
+  // Topes diarios: cada imagen y cada narración cuestan dinero en OpenAI
+  narrationsPerDay: 5,
+  imageRegenerationsPerDay: 12,
 };
 
 // --- Plan Premium: features ---

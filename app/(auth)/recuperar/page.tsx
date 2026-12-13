@@ -45,8 +45,8 @@ export default function ForgotPasswordPage() {
           </div>
           <h1 className="text-2xl font-display font-bold text-gradient">Codigo enviado</h1>
           <p className="text-gray-500 text-sm mt-2 leading-relaxed">
-            Si existe una cuenta con <strong>{email}</strong>, se ha generado un codigo de recuperacion.
-            Revisa la consola del servidor o tu correo.
+            Si existe una cuenta con <strong>{email}</strong>, te enviamos un codigo de 6 digitos.
+            Revisa tu correo, tambien la carpeta de spam. Vence en 15 minutos.
           </p>
         </div>
 
@@ -58,7 +58,7 @@ export default function ForgotPasswordPage() {
             Ingresar codigo
           </Link>
           <button
-            onClick={() => { setSent(false); setEmail(""); }}
+            onClick={() => setSent(false)}
             className="btn-secondary w-full"
           >
             Enviar otro codigo
