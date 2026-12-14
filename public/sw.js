@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sofia-v4';
+const CACHE_NAME = 'sofia-v5';
 const STATIC_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
@@ -21,15 +21,15 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Solo se guardan los íconos y fuentes propios. Las páginas (contenido privado), las
-// ilustraciones y los audios van siempre a la red, para no dejar guardada una respuesta fallida.
+// Solo se guardan los íconos, fuentes y dibujos propios. Las páginas (contenido privado), las
+// ilustraciones de cada cuento y los audios van siempre a la red, para no dejar guardada una respuesta fallida.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (!/^\/(icons|fonts)\/|^\/(manifest\.json|apple-touch-icon\.png)$/.test(url.pathname)) return;
+  if (!/^\/(icons|fonts|art)\/|^\/(manifest\.json|apple-touch-icon\.png)$/.test(url.pathname)) return;
 
   event.respondWith(
     caches.match(request).then(

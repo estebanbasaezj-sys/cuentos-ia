@@ -12,12 +12,23 @@ export type EventType =
   | 'topup_purchased'
   | 'export_pdf'
   | 'narration_generated'
-  | 'image_regenerated';
+  | 'image_regenerated'
+  | 'guest_story'
+  | 'guest_story_imported';
 
 export async function countEventsToday(eventType: EventType, userId: string): Promise<number> {
   const result = await db.get<{ cnt: number }>(
     "SELECT COUNT(*) AS cnt FROM telemetry_events WHERE user_id = ? AND event_type = ? AND created_at >= datetime('now', 'start of day')",
     userId, eventType
+  );
+  return result?.cnt || 0;
+}
+
+/** Total de eventos de hoy entre todos los usuarios. */
+export async function countAllEventsToday(eventType: EventType): Promise<number> {
+  const result = await db.get<{ cnt: number }>(
+    "SELECT COUNT(*) AS cnt FROM telemetry_events WHERE event_type = ? AND created_at >= datetime('now', 'start of day')",
+    eventType
   );
   return result?.cnt || 0;
 }

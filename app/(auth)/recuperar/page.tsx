@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Mail, ArrowLeft, AlertCircle, CheckCircle, Loader2 } from "lucide-react";
+import AuthPanel from "@/components/account/AuthPanel";
+import { Btn, LinkBtn } from "@/components/sofia/ui";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -14,112 +15,46 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setError("");
     setLoading(true);
-
     try {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data.error || "Error al enviar el codigo");
-        setLoading(false);
-        return;
-      }
-
-      setSent(true);
+      if (res.ok) setSent(true);
+      else setError((await res.json()).error || "No se pudo enviar el código.");
     } catch {
-      setError("Error de conexion. Intenta de nuevo.");
+      setError("Sin conexión. Intenta de nuevo.");
     }
     setLoading(false);
   };
 
   if (sent) {
     return (
-      <div className="card animate-fade-in">
-        <div className="text-center mb-6">
-          <div className="icon-container-md mx-auto mb-4" style={{ background: "linear-gradient(135deg, #10b981, #059669)" }}>
-            <CheckCircle className="w-7 h-7" />
-          </div>
-          <h1 className="text-2xl font-display font-bold text-gradient">Codigo enviado</h1>
-          <p className="text-gray-500 text-sm mt-2 leading-relaxed">
-            Si existe una cuenta con <strong>{email}</strong>, te enviamos un codigo de 6 digitos.
-            Revisa tu correo, tambien la carpeta de spam. Vence en 15 minutos.
-          </p>
-        </div>
-
-        <div className="space-y-3">
-          <Link
-            href={`/restablecer?email=${encodeURIComponent(email)}`}
-            className="btn-primary w-full text-center block"
-          >
-            Ingresar codigo
-          </Link>
-          <button
-            onClick={() => setSent(false)}
-            className="btn-secondary w-full"
-          >
-            Enviar otro codigo
-          </button>
-        </div>
-
-        <p className="text-center text-sm text-gray-500 mt-5">
-          <Link href="/login" className="text-brand-600 font-heading font-bold hover:text-brand-800 transition-colors flex items-center justify-center gap-1">
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Volver al login
-          </Link>
-        </p>
-      </div>
+      <AuthPanel
+        face={4}
+        title="Revisa tu correo"
+        text={<>Si existe una cuenta con <b>{email}</b>, te enviamos un código de 6 dígitos. Mira también en spam. Vence en 15 minutos.</>}
+      >
+        <LinkBtn look="cta" href={`/restablecer?email=${encodeURIComponent(email)}`}>Ingresar código</LinkBtn>
+        <footer>
+          <Btn onClick={() => setSent(false)}>Enviar otro código</Btn>
+        </footer>
+        <p><Link href="/login">Volver a ingresar</Link></p>
+      </AuthPanel>
     );
   }
 
   return (
-    <div className="card animate-fade-in">
-      <div className="text-center mb-6">
-        <div className="icon-container-md mx-auto mb-4">
-          <Mail className="w-7 h-7" />
-        </div>
-        <h1 className="text-2xl font-display font-bold text-gradient">Recuperar contrasena</h1>
-        <p className="text-gray-500 text-sm mt-1">Te enviaremos un codigo para restablecer tu contrasena</p>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 bg-red-50/80 border border-red-200/60 text-red-700 rounded-2xl px-4 py-3 mb-4 text-sm">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          {error}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="label-field">Correo electronico</label>
-          <input
-            type="email"
-            className="input-field"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="tu@correo.com"
-            required
-          />
-        </div>
-        <button
-          type="submit"
-          className="btn-primary w-full flex items-center justify-center gap-2"
-          disabled={loading}
-        >
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-          {loading ? "Enviando..." : "Enviar codigo"}
-        </button>
+    <AuthPanel face={4} title="Recuperar contraseña" text="Te enviaremos un código para crear una nueva." error={error}>
+      <form onSubmit={handleSubmit}>
+        <label>
+          Correo electrónico
+          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tu@correo.com" required />
+        </label>
+        <Btn look="cta" type="submit" disabled={loading}>{loading ? "Enviando…" : "Enviar código"}</Btn>
       </form>
-
-      <p className="text-center text-sm text-gray-500 mt-5">
-        <Link href="/login" className="text-brand-600 font-heading font-bold hover:text-brand-800 transition-colors flex items-center justify-center gap-1">
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Volver al login
-        </Link>
-      </p>
-    </div>
+      <p><Link href="/login">Volver a ingresar</Link></p>
+    </AuthPanel>
   );
 }

@@ -1,4 +1,4 @@
-import { createClient, Client, InValue } from '@libsql/client';
+import { createClient, Client, InValue, ResultSet } from '@libsql/client';
 
 const globalForDb = globalThis as unknown as { _db: Client | undefined; _initialized: boolean };
 
@@ -18,10 +18,10 @@ function getClient(): Client {
   return globalForDb._db;
 }
 
-// Convert libsql Row (which has non-enumerable numeric indices) to a plain object
-// so that Object spread and JSON serialization work reliably.
-function toPlainObject<T>(row: unknown): T {
-  return Object.fromEntries(Object.entries(row as Record<string, unknown>)) as T;
+// Las filas de libSQL se comportan como arreglos: `fila.length` es el número de columnas y tapa la
+// columna `length` (el largo del cuento). Por eso se arma el objeto leyendo cada valor por posición.
+function toPlainObjects<T>({ columns, rows }: ResultSet): T[] {
+  return rows.map((row) => Object.fromEntries(columns.map((name, i) => [name, row[i]])) as T);
 }
 
 // Helper para queries - simula la API de better-sqlite3
@@ -29,14 +29,13 @@ export const db = {
   async get<T>(sql: string, ...params: unknown[]): Promise<T | undefined> {
     const client = getClient();
     const result = await client.execute({ sql, args: params as InValue[] });
-    if (!result.rows[0]) return undefined;
-    return toPlainObject<T>(result.rows[0]);
+    return toPlainObjects<T>(result)[0];
   },
 
   async all<T>(sql: string, ...params: unknown[]): Promise<T[]> {
     const client = getClient();
     const result = await client.execute({ sql, args: params as InValue[] });
-    return result.rows.map(row => toPlainObject<T>(row));
+    return toPlainObjects<T>(result);
   },
 
   /** Devuelve el número de filas modificadas. */
@@ -176,6 +175,7 @@ export async function initializeDb() {
     "ALTER TABLE stories ADD COLUMN narration_voice TEXT DEFAULT NULL",
     "ALTER TABLE password_resets ADD COLUMN attempts INTEGER DEFAULT 0",
     "ALTER TABLE stories ADD COLUMN content_type TEXT DEFAULT 'cuento'",
+    "ALTER TABLE users ADD COLUMN preferences TEXT DEFAULT NULL",
   ];
   for (const stmt of migrations) {
     try { await db.execute(stmt); } catch { /* columna ya existe */ }

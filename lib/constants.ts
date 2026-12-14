@@ -22,12 +22,6 @@ export const TONES = [
   { value: 'educativo', label: 'Educativo' },
 ] as const;
 
-export const LENGTHS = [
-  { value: 'corto', label: 'Corto (4 páginas)', pages: 4, premium: false },
-  { value: 'medio', label: 'Medio (6 páginas)', pages: 6, premium: true },
-  { value: 'largo', label: 'Largo (8 páginas)', pages: 8, premium: true },
-] as const;
-
 export const SHARE_EXPIRATION_OPTIONS = [
   { value: 1, label: '1 día' },
   { value: 3, label: '3 días' },
@@ -37,6 +31,7 @@ export const SHARE_EXPIRATION_OPTIONS = [
 ] as const;
 
 export const ART_STYLES = [
+  { value: 'sofia', label: 'Estilo Sofia', prompt: 'polished 3D animated feature film look', premium: false },
   { value: 'watercolor', label: 'Acuarela', prompt: 'watercolor illustration, soft brushstrokes, gentle color washes', premium: false },
   { value: 'cartoon', label: 'Caricatura', prompt: 'cartoon style, bold outlines, playful and expressive characters', premium: false },
   { value: 'digital', label: 'Digital moderno', prompt: 'modern digital art, clean lines, smooth gradients, vibrant', premium: true },
@@ -53,12 +48,12 @@ export const COLOR_PALETTES = [
 ] as const;
 
 export const TTS_VOICES = [
-  { value: 'nova', label: 'Nova', description: 'Voz femenina suave y calida - ideal para cuentos tiernos' },
-  { value: 'shimmer', label: 'Shimmer', description: 'Voz femenina clara y expresiva - ideal para aventuras' },
-  { value: 'fable', label: 'Fable', description: 'Voz narrativa con caracter - ideal para fantasia' },
+  { value: 'nova', label: 'Nova', description: 'Voz femenina suave y cálida, ideal para cuentos tiernos' },
+  { value: 'shimmer', label: 'Shimmer', description: 'Voz femenina clara y expresiva, ideal para aventuras' },
+  { value: 'fable', label: 'Fable', description: 'Voz narrativa con carácter, ideal para fantasía' },
   { value: 'echo', label: 'Echo', description: 'Voz masculina calma y envolvente' },
   { value: 'onyx', label: 'Onyx', description: 'Voz masculina profunda y segura' },
-  { value: 'alloy', label: 'Alloy', description: 'Voz neutra y versatil' },
+  { value: 'alloy', label: 'Alloy', description: 'Voz neutra y versátil' },
 ] as const;
 
 export const TTS_SPEEDS = [

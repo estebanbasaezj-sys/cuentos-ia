@@ -49,3 +49,7 @@ nul
 
 # Notas locales
 *.log
+
+# Propuesta de diseño de referencia (no forma parte de la app)
+/Sofia-web/
+/Sofia-web.zip

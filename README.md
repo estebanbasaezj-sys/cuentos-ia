@@ -1,7 +1,7 @@
 # Cuentos IA
 
-App web (PWA) para que madres y padres generen cuentos personalizados para sus hijos con IA:
-texto, ilustraciones y narración en audio. Next.js 14 (App Router), Tailwind CSS, NextAuth y
+**Sofia**: app web (PWA) para que niños y familias inventen cuentos con IA. Se elige un personaje, un mundo y un
+objeto mágico; la IA escribe, ilustra y narra el cuento. Next.js 14 (App Router), NextAuth y
 base de datos SQLite local o Turso (libSQL) en producción. Publicada en Vercel: **https://cuentos-ia-umber.vercel.app**.
 
 ## Comandos
@@ -27,6 +27,13 @@ Copia `.env.example` a `.env.local` y completa las claves:
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Base de datos en producción (sin ellas usa SQLite en `data/`) |
 | `BLOB_READ_WRITE_TOKEN` | Imágenes y audio en Vercel Blob (producción) |
 | `NEXT_PUBLIC_APP_URL` | URL pública de la app |
+| `GUEST_STORIES_PER_DAY` | Tope diario de cuentos sin cuenta, en total (por defecto 200; `0` los desactiva) |
+
+### Cuentos sin cuenta
+
+Cualquiera puede crear hasta 3 cuentos al día por conexión sin registrarse. La IA escribe el texto y se usan las
+ilustraciones de la casa, así que cuestan una fracción de centavo. Quedan en el navegador y, al crear una cuenta,
+se pueden guardar en ella. El apodo y las palabras mágicas nunca se envían a la IA.
 
 ### Correo de recuperación de contraseña
 
@@ -72,7 +79,12 @@ y volver a publicar.
 
 | Ruta | Contenido |
 |---|---|
-| `app/` | Páginas y rutas de API |
-| `components/` | Componentes de interfaz |
+| `app/` | Páginas y rutas de API. `globals.css` es todo el sistema visual de Sofia |
+| `components/sofia/` | Interfaz: `SofiaProvider` (estado y creación), ventana única, creador, lector, narración, estantes |
+| `components/account/` | Pantallas de ingreso y registro |
+| `lib/catalog.ts` | Personajes, mundos, objetos, largos y los cuentos de portada |
+| `lib/story-cast.ts`, `lib/prompts.ts` | Cómo se describe cada personaje y mundo a la IA |
 | `lib/` | Autenticación, base de datos, IA, moderación, monetización, PDF |
+| `public/art/`, `public/fonts/`, `public/voz/` | Ilustraciones, tipografías (Fredoka y Nunito, OFL) y narración de portada |
+| `scripts/generate-icons.js` | Regenera los íconos de la app desde el logotipo |
 | `docs/REQUERIMIENTOS.md` | Requerimiento funcional del MVP |

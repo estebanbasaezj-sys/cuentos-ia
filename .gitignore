@@ -42,3 +42,7 @@ nul
 
 # Documentos de negocio privados (el repositorio es público)
 /docs/privado/
+
+# Propuesta de diseño de referencia (no forma parte de la app)
+/Sofia-web/
+/Sofia-web.zip

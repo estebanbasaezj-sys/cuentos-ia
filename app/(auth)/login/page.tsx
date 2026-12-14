@@ -1,13 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { BookOpen, LogIn, AlertCircle } from "lucide-react";
+import AuthPanel from "@/components/account/AuthPanel";
+import { Btn } from "@/components/sofia/ui";
 
-export default function LoginPage() {
+/** Solo direcciones de esta misma app: evita que un enlace lleve a otro sitio después de ingresar. */
+function safePath(value: string | null): string {
+  if (!value) return "/biblioteca";
+  try {
+    const url = new URL(value, window.location.origin);
+    return url.origin === window.location.origin ? url.pathname + url.search : "/biblioteca";
+  } catch {
+    return "/biblioteca";
+  }
+}
+
+function LoginForm() {
   const router = useRouter();
+  const params = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -17,84 +30,37 @@ export default function LoginPage() {
     e.preventDefault();
     setError("");
     setLoading(true);
-
-    const res = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
-
+    const res = await signIn("credentials", { email, password, redirect: false }).catch(() => undefined);
     setLoading(false);
 
-    if (res?.error) {
-      setError("Correo o contrasena incorrectos");
-    } else {
-      router.push("/biblioteca");
-    }
+    if (!res) setError("Sin conexión. Intenta de nuevo.");
+    else if (res.error) setError("El correo o la contraseña no coinciden.");
+    else router.push(safePath(params.get("callbackUrl")));
   };
 
   return (
-    <div className="card animate-fade-in">
-      <div className="text-center mb-6">
-        <div className="icon-container-md mx-auto mb-4">
-          <BookOpen className="w-7 h-7" />
-        </div>
-        <h1 className="text-2xl font-display font-bold text-gradient">Iniciar sesion</h1>
-        <p className="text-gray-500 text-sm mt-1">Accede a tus cuentos</p>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 bg-red-50/80 border border-red-200/60 text-red-700 rounded-2xl px-4 py-3 mb-4 text-sm">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          {error}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="label-field">Correo electronico</label>
-          <input
-            type="email"
-            className="input-field"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="tu@correo.com"
-            required
-          />
-        </div>
-        <div>
-          <label className="label-field">Contrasena</label>
-          <input
-            type="password"
-            className="input-field"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="------"
-            required
-          />
-        </div>
-        <button
-          type="submit"
-          className="btn-primary w-full flex items-center justify-center gap-2"
-          disabled={loading}
-        >
-          <LogIn className="w-4 h-4" />
-          {loading ? "Ingresando..." : "Ingresar"}
-        </button>
+    <AuthPanel face={0} title="¡Hola de nuevo!" text="Ingresa para ver los cuentos de tu familia." error={error}>
+      <form onSubmit={handleSubmit}>
+        <label>
+          Correo electrónico
+          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tu@correo.com" required />
+        </label>
+        <label>
+          Contraseña
+          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </label>
+        <Btn look="cta" type="submit" disabled={loading}>{loading ? "Ingresando…" : "Ingresar"}</Btn>
       </form>
+      <p><Link href="/recuperar">Olvidé mi contraseña</Link></p>
+      <p>¿Primera vez aquí? <Link href="/register">Crea una cuenta gratis</Link></p>
+    </AuthPanel>
+  );
+}
 
-      <div className="text-center mt-4">
-        <Link href="/recuperar" className="text-sm text-gray-400 hover:text-brand-600 transition-colors">
-          Olvidaste tu contrasena?
-        </Link>
-      </div>
-
-      <p className="text-center text-sm text-gray-500 mt-3">
-        No tienes cuenta?{" "}
-        <Link href="/register" className="text-brand-600 font-heading font-bold hover:text-brand-800 transition-colors">
-          Registrate gratis
-        </Link>
-      </p>
-    </div>
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
   );
 }

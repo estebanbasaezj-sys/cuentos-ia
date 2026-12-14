@@ -29,8 +29,20 @@ export interface Story {
   credit_cost: number;
   image_quality: string;
   narration_voice: string | null;
+  content_type?: string | null;
+  /** Primera ilustración; solo viene en el listado de la biblioteca. */
+  cover_url?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Lo que eligió la familia en el creador (dentro de `traits`). */
+export interface StoryCast {
+  heroId: number;
+  worldId: number;
+  giftId: number;
+  spell?: string;
+  idea?: string;
 }
 
 export interface Page {
@@ -75,23 +87,6 @@ export interface GenerationStatus {
   progress: number;
   title: string | null;
   error: string | null;
-}
-
-export interface CreateStoryInput {
-  childName: string;
-  childAgeGroup: string;
-  theme: string;
-  customTheme?: string;
-  tone: string;
-  length: string;
-  artStyle?: string;
-  colorPalette?: string;
-  traits?: {
-    mascota?: string;
-    colorFavorito?: string;
-    artStyle?: string;
-    colorPalette?: string;
-  };
 }
 
 export interface UsageInfo {
@@ -142,5 +137,5 @@ export interface CreditLedgerEntry {
 export interface GateResult {
   allowed: boolean;
   reason?: string;
-  paywallType?: 'upgrade' | 'topup' | 'info';
+  paywallType?: 'upgrade' | 'topup' | 'info' | 'account';
 }

@@ -28,7 +28,7 @@ function addWatermark(doc: jsPDF) {
   doc.setGState(new GState({ opacity: 0.08 }));
   doc.setFontSize(48);
   doc.setTextColor(120, 80, 160);
-  doc.text('Sofia - Version Gratuita', pageWidth / 2, pageHeight / 2, {
+  doc.text('Sofia - Versión gratuita', pageWidth / 2, pageHeight / 2, {
     align: 'center',
     angle: 45,
   });
@@ -55,6 +55,11 @@ export async function generateStoryPDF(
   doc.setTextColor(120, 100, 160);
   doc.text(`Un cuento para ${story.child_name}`, 105, 140, { align: 'center' });
 
+  const traits = story.traits ? JSON.parse(story.traits) : {};
+  doc.setFontSize(13);
+  if (traits.authorName) doc.text(`Por ${traits.authorName}`, 105, 152, { align: 'center', maxWidth: 170 });
+  if (traits.dedication) doc.text(`«${traits.dedication}»`, 105, 170, { align: 'center', maxWidth: 150 });
+
   doc.setFontSize(12);
   doc.setTextColor(160, 140, 180);
   doc.text('Creado con Sofia', 105, 270, { align: 'center' });
@@ -74,7 +79,11 @@ export async function generateStoryPDF(
       try {
         const image = await loadImage(page.image_url);
         if (image) {
-          doc.addImage(image.data, image.format, 40, 12, 130, 130); // las ilustraciones son cuadradas
+          // Los cuentos antiguos tienen ilustraciones cuadradas y los nuevos, apaisadas
+          const { width, height } = doc.getImageProperties(image.data);
+          const scale = Math.min(170 / width, 125 / height);
+          const [w, h] = [width * scale, height * scale];
+          doc.addImage(image.data, image.format, (210 - w) / 2, 15 + (125 - h) / 2, w, h);
         }
       } catch {
         // Skip image if it fails

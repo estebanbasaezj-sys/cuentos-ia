@@ -32,7 +32,7 @@ export async function POST(req: Request, { params }: { params: { storyId: string
     );
 
     if (!pages.length) {
-      return NextResponse.json({ error: 'El cuento no tiene paginas' }, { status: 400 });
+      return NextResponse.json({ error: 'El cuento no tiene páginas' }, { status: 400 });
     }
 
     // Solo se narran las páginas que faltan (nuevas, editadas o que fallaron antes)
@@ -46,18 +46,20 @@ export async function POST(req: Request, { params }: { params: { storyId: string
     const parsed = narrateStorySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || 'Datos invalidos' },
+        { error: parsed.error.issues[0]?.message || 'Datos inválidos' },
         { status: 400 }
       );
     }
 
-    const { voice } = parsed.data;
+    // Un cuento ya empezado sigue con su misma voz, aunque después se haya elegido otra
+    const started = pending.length < pages.length && parsed.data.voice !== story.narration_voice;
+    const voice = started ? (story.narration_voice as typeof parsed.data.voice) || parsed.data.voice : parsed.data.voice;
 
     // Feature gate
     const gate = await canNarrateStory(userId, pending.length);
     if (!gate.allowed) {
       return NextResponse.json(
-        { error: 'No autorizado para esta funcion', gate },
+        { error: 'No autorizado para esta función', gate },
         { status: 403 }
       );
     }
@@ -101,7 +103,7 @@ export async function POST(req: Request, { params }: { params: { storyId: string
     // Deduct credits
     const cost = successCount * CREDIT_COSTS.narratePerPage;
     await deductCredits(userId, cost, 'narration', params.storyId,
-      `Narracion ${successCount} paginas (voz: ${voice})`
+      `Narración de ${successCount} páginas (voz: ${voice})`
     );
 
     await trackEvent('narration_generated', userId, {
@@ -126,6 +128,6 @@ export async function POST(req: Request, { params }: { params: { storyId: string
     });
   } catch (error) {
     console.error('Narration error:', error);
-    return NextResponse.json({ error: 'Error al generar narracion' }, { status: 500 });
+    return NextResponse.json({ error: 'Error al generar narración' }, { status: 500 });
   }
 }

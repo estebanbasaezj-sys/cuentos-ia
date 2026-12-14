@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import db, { initializeDb } from '@/lib/db';
 import { authOptions } from '@/lib/auth';
 import { generateStoryPDF } from '@/lib/pdf';
-import { getOrCreateWallet, deductCredits } from '@/lib/wallet';
+import { deductCredits } from '@/lib/wallet';
 import { canExportCleanPdf } from '@/lib/feature-gate';
 import { CREDIT_COSTS } from '@/lib/monetization';
 import { trackEvent } from '@/lib/telemetry';
@@ -23,22 +23,13 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       return NextResponse.json({ error: 'No encontrado' }, { status: 404 });
     }
 
-    const wallet = await getOrCreateWallet(userId);
-    const isFree = wallet.plan_type === 'free';
-    let watermark = isFree;
-
-    // Premium user: deduct credits for clean PDF
-    if (!isFree) {
-      const gate = await canExportCleanPdf(userId);
-      if (!gate.allowed) {
-        watermark = true;
-      } else {
-        await deductCredits(userId, CREDIT_COSTS.exportPdfClean, 'pdf_export', params.storyId, 'PDF sin marca de agua');
-        await trackEvent('export_pdf', userId, { storyId: params.storyId, clean: true });
-      }
-    } else {
-      await trackEvent('export_pdf', userId, { storyId: params.storyId, clean: false });
+    // Sin marca de agua para Premium (cuesta créditos) y para el administrador
+    const gate = await canExportCleanPdf(userId);
+    const watermark = !gate.allowed;
+    if (gate.allowed) {
+      await deductCredits(userId, CREDIT_COSTS.exportPdfClean, 'pdf_export', params.storyId, 'PDF sin marca de agua');
     }
+    await trackEvent('export_pdf', userId, { storyId: params.storyId, clean: gate.allowed });
 
     const pages = await db.all<Page>('SELECT * FROM pages WHERE story_id = ? ORDER BY page_number', params.storyId);
     const pdfBuffer = await generateStoryPDF(story, pages, { watermark });

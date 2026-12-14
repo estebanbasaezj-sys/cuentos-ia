@@ -1,4 +1,6 @@
 import { ART_STYLES, COLOR_PALETTES } from './constants';
+import { HERO_MARK, SPELL_MARK } from './catalog';
+import { HERO_SHEETS, WORLD_SHEETS, GIFT_SHEETS, SOFIA_STYLE } from './story-cast';
 
 export function buildStoryPrompt(params: {
   childName: string;
@@ -106,4 +108,103 @@ RULES:
 - Safe, cheerful, age-appropriate content for children
 - NO text, words, letters, or numbers in the image
 - Professional children's book quality illustration`;
+}
+
+// ==================== Creador de Sofia: personaje + mundo + objeto ====================
+
+export function buildSofiaStoryPrompt(params: {
+  heroId: number;
+  worldId: number;
+  giftId: number;
+  ageGroup: string;
+  tone: string;
+  pageCount: number;
+  /** Tema libre que escribió la familia, si lo hay. */
+  idea?: string;
+  traits?: { mascota?: string; colorFavorito?: string };
+  /** true: el cuento se ilustra con los dibujos de la casa y debe calzar con ellos. */
+  houseArt?: boolean;
+}): string {
+  const hero = HERO_SHEETS[params.heroId];
+  const world = WORLD_SHEETS[params.worldId];
+  const gift = GIFT_SHEETS[params.giftId];
+
+  const extras: string[] = [];
+  if (params.idea) extras.push(`El cuento trata de: ${params.idea}.`);
+  if (params.traits?.mascota) extras.push(`Aparece su mascota: ${params.traits.mascota}.`);
+  if (params.traits?.colorFavorito) extras.push(`El color ${params.traits.colorFavorito} tiene un papel en la historia.`);
+
+  const scenes = [
+    `${HERO_MARK} llega a ${world.lugar} y descubre que algo curioso ocurre.`,
+    `Se ve a ${world.pista}. Ese personaje cuenta su problema.`,
+    `${HERO_MARK} encuentra ${gift.que} y dice ${SPELL_MARK}.`,
+    `${HERO_MARK} usa el objeto con una idea ingeniosa.`,
+    `Se ve a ${world.final}. Todo termina bien.`,
+  ];
+  const houseScenes = params.pageCount === 3
+    ? [`${scenes[0]} Conoce a ${world.pista}.`, `${scenes[2]} Lo usa con una idea ingeniosa.`, scenes[4]]
+    : scenes;
+
+  const sceneRules = params.houseArt
+    ? `Los dibujos ya existen. Cada página debe calzar con el suyo, pero inventa tú la causa, la idea y los diálogos:
+${houseScenes.map((scene, i) => `Página ${i + 1}: ${scene}`).join('\n')}`
+    : 'Inventa una trama propia de este mundo, con un problema pequeño y concreto, un personaje nuevo que pide ayuda y una solución ingeniosa.';
+
+  return `Escribe un cuento original de ${params.pageCount} páginas para leer en voz alta a niños de ${params.ageGroup} años.
+
+PROTAGONISTA: ${HERO_MARK}, ${hero.quien}. Escribe siempre su nombre exactamente así: ${HERO_MARK}, con llaves, también en el título y en las escenas.
+MUNDO: ${world.lugar}.
+OBJETO MÁGICO: ${gift.que}. Es clave para resolver la historia.
+PALABRAS MÁGICAS: ${HERO_MARK} las dice una sola vez, al usar el objeto. Escríbelas exactamente así: «¡${SPELL_MARK}!».
+TONO: ${params.tone}.
+${extras.join('\n')}
+
+${sceneRules}
+
+ESTILO:
+- Cada página tiene 2 o 3 oraciones cortas, de 25 a 45 palabras en total, con vocabulario para la edad.
+- Humor, detalles sorprendentes y sonidos. Diálogos con raya (—). Nada de moralejas explícitas.
+- El final resuelve el problema y deja una imagen divertida o tierna.
+- Español latinoamericano neutro.
+- PROHIBIDO: violencia, miedo intenso, peligro real, contenido sexual, marcas, datos personales o de contacto.
+
+RESPONDE ÚNICAMENTE con JSON válido, con esta estructura:
+{
+  "titulo": "Título corto y llamativo, de 3 a 6 palabras",
+  "personajes": [{ "nombre": "Nombre", "descripcion_visual": "Solo personajes secundarios: especie, colores, ropa y tamaño" }],
+  "paginas": [{ "texto": "Texto de la página", "descripcion_escena": "Qué se ve en la ilustración: quién está, qué hace y dónde" }]
+}`;
+}
+
+export function buildSofiaImagePrompt(params: {
+  heroId: number;
+  worldId: number;
+  giftId: number;
+  heroName: string;
+  scene: string;
+  sideCharacters?: string;
+  artStyle?: string;
+  colorPalette?: string;
+  pageNumber: number;
+  totalPages: number;
+}): string {
+  const custom = ART_STYLES.find((s) => s.value === params.artStyle && s.value !== 'sofia');
+  const palette = COLOR_PALETTES.find((c) => c.value === params.colorPalette);
+
+  return `Children's storybook illustration, page ${params.pageNumber} of ${params.totalPages}.
+Reference image 1 is the main character, ${params.heroName}. Reference image 2 is the world where the story happens.
+Draw a NEW wide scene, keeping exactly the same character design.
+
+${custom
+    ? `Art style: ${custom.prompt}. Repaint everything in this style: use the references only for the character's features, clothes and the place, NOT for their 3D rendering.`
+    : `Art style: same as the references. ${SOFIA_STYLE}`}
+${palette ? `Color palette: ${palette.prompt}` : ''}
+Main character: ${params.heroName}, ${HERO_SHEETS[params.heroId].look}. Same appearance and clothes on every page.
+World: ${WORLD_SHEETS[params.worldId].look}.
+Magic object, only if the scene mentions it: ${GIFT_SHEETS[params.giftId].look}.
+${params.sideCharacters ? `Other characters, same look on every page: ${params.sideCharacters}` : ''}
+
+SCENE: ${params.scene}
+
+RULES: full bodies visible, main action centered, cheerful and safe for young children, nothing scary, only one ${params.heroName}, NO text, letters, numbers, logos or frames.`;
 }

@@ -5,6 +5,7 @@ import db, { initializeDb } from '@/lib/db';
 import { authOptions } from '@/lib/auth';
 import { createStorySchema } from '@/lib/validators';
 import { moderateInputs } from '@/lib/moderation';
+import { isSafeForKids } from '@/lib/openai';
 import { canGenerateStory, canSaveToLibrary } from '@/lib/feature-gate';
 import { getOrCreateWallet } from '@/lib/wallet';
 import { estimateStoryCost } from '@/lib/monetization';
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
     if (!gateResult.allowed) {
       await trackEvent('paywall_viewed', userId, { reason: gateResult.reason });
       return NextResponse.json(
-        { error: 'Limite alcanzado', gate: gateResult },
+        { error: 'Límite alcanzado', gate: gateResult },
         { status: 403 }
       );
     }
@@ -56,10 +57,23 @@ export async function POST(req: Request) {
     const modResult = moderateInputs({
       childName: parsed.data.childName,
       theme: parsed.data.theme,
-      traits: parsed.data.traits as Record<string, string> | undefined,
+      traits: {
+        ...parsed.data.traits,
+        autor: parsed.data.authorName || '',
+        dedicatoria: parsed.data.dedication || '',
+        frase: parsed.data.cast?.spell || '',
+        idea: parsed.data.cast?.idea || '',
+      },
     });
-    if (!modResult.safe) {
-      return NextResponse.json({ error: modResult.message }, { status: 400 });
+    // Lo que sí viaja a la IA se revisa además con su moderador
+    const promptText = [parsed.data.cast?.idea, parsed.data.traits?.mascota, parsed.data.traits?.colorFavorito]
+      .filter(Boolean)
+      .join('. ');
+    if (!modResult.safe || (promptText && !(await isSafeForKids(promptText)))) {
+      return NextResponse.json(
+        { error: modResult.message || 'Probemos con otra idea para el cuento.' },
+        { status: 400 }
+      );
     }
 
     // Calculate credit cost and image quality
@@ -76,6 +90,7 @@ export async function POST(req: Request) {
       ...(parsed.data.traits || {}),
       artStyle: parsed.data.artStyle || body.traits?.artStyle,
       colorPalette: parsed.data.colorPalette || body.traits?.colorPalette,
+      ...(parsed.data.cast && { cast: parsed.data.cast }),
       ...(parsed.data.authorName && { authorName: parsed.data.authorName }),
       ...(parsed.data.dedication && { dedication: parsed.data.dedication }),
     };
@@ -122,7 +137,9 @@ export async function GET(req: Request) {
     const search = searchParams.get('search') || '';
     const theme = searchParams.get('theme') || '';
 
-    let query = 'SELECT * FROM stories WHERE user_id = ?';
+    let query = `SELECT *, (
+        SELECT image_url FROM pages WHERE story_id = stories.id AND image_url IS NOT NULL ORDER BY page_number LIMIT 1
+      ) AS cover_url FROM stories WHERE user_id = ?`;
     const params: unknown[] = [userId];
 
     if (search) {

@@ -17,8 +17,8 @@ export const FREE_LIMITS = {
   storiesPerWeek: 1,
   storiesPerMonth: 4,
   maxLibraryStories: 10,
-  allowedLengths: ['corto'] as string[],
-  allowedArtStyleValues: ['watercolor', 'cartoon'] as string[],
+  allowedLengths: ['breve', 'corto', 'normal'] as string[],
+  allowedArtStyleValues: ['sofia', 'watercolor', 'cartoon'] as string[],
   pdfWatermark: true,
   imageQuality: 'standard' as ImageQuality,
   // Topes diarios: cada imagen y cada narración cuestan dinero en OpenAI
@@ -26,11 +26,19 @@ export const FREE_LIMITS = {
   imageRegenerationsPerDay: 12,
 };
 
+// --- Invitados (sin cuenta) ---
+// Su cuento lo escribe la IA y lo ilustran los dibujos de la casa: cuesta una fracción de centavo.
+export const GUEST_LIMITS = {
+  storiesPerDay: 3, // por conexión
+  // Tope total por día, para acotar el gasto. 0 desactiva los cuentos sin cuenta.
+  totalPerDay: Number(process.env.GUEST_STORIES_PER_DAY ?? 200),
+};
+
 // --- Plan Premium: features ---
 export const PREMIUM_FEATURES = {
   monthlyCredits: 60,
-  allowedLengths: ['corto', 'medio', 'largo'] as string[],
-  allowedArtStyleValues: ['watercolor', 'cartoon', 'digital', 'storybook', 'pastel'] as string[],
+  allowedLengths: ['breve', 'corto', 'normal', 'medio', 'largo'] as string[],
+  allowedArtStyleValues: ['sofia', 'watercolor', 'cartoon', 'digital', 'storybook', 'pastel'] as string[],
   pdfWatermark: false,
   imageQuality: 'high' as ImageQuality,
   maxLibraryStories: Infinity,
@@ -54,9 +62,9 @@ export const CREDIT_COSTS = {
 
 // --- Packs de top-up ---
 export const TOPUP_PACKS = [
-  { id: 'pack_30', credits: 30, priceCLP: 2990, label: '30 creditos' },
-  { id: 'pack_80', credits: 80, priceCLP: 6990, label: '80 creditos' },
-  { id: 'pack_200', credits: 200, priceCLP: 14990, label: '200 creditos' },
+  { id: 'pack_30', credits: 30, priceCLP: 2990, label: '30 créditos' },
+  { id: 'pack_80', credits: 80, priceCLP: 6990, label: '80 créditos' },
+  { id: 'pack_200', credits: 200, priceCLP: 14990, label: '200 créditos' },
 ];
 
 // --- Precios de suscripcion ---
@@ -67,7 +75,9 @@ export const SUBSCRIPTION_PLANS = {
 
 // --- Paginas por largo ---
 export const PAGES_PER_LENGTH: Record<string, number> = {
+  breve: 3,
   corto: 4,
+  normal: 5,
   medio: 6,
   largo: 8,
 };

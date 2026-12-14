@@ -4,13 +4,13 @@ import { v4 as uuid } from 'uuid';
 import { waitUntil } from '@vercel/functions';
 import db, { initializeDb } from '@/lib/db';
 import { authOptions } from '@/lib/auth';
-import { generateStoryText, generateAndSaveImage } from '@/lib/openai';
-import { moderateText } from '@/lib/moderation';
-import { buildImagePrompt } from '@/lib/prompts';
+import { generateStoryText, generateSofiaStory, generateAndSaveImage, isSafeForKids } from '@/lib/openai';
+import { buildImagePrompt, buildSofiaImagePrompt } from '@/lib/prompts';
+import { DEFAULT_SPELL, HEROES, fillMarks } from '@/lib/catalog';
 import { deductCredits } from '@/lib/wallet';
 import { CREDIT_COSTS, getImageCost } from '@/lib/monetization';
 import { trackEvent } from '@/lib/telemetry';
-import type { Story } from '@/types';
+import type { Story, StoryCast } from '@/types';
 import type { ImageQuality } from '@/lib/monetization';
 
 export const maxDuration = 300;
@@ -65,25 +65,39 @@ async function generateStoryAsync(storyId: string, story: Story) {
   try {
     // Step 1: Generate text
     const traits = story.traits ? JSON.parse(story.traits) : undefined;
-    const storyContent = await generateStoryText({
-      childName: story.child_name,
-      ageGroup: story.child_age_group,
-      theme: story.theme,
-      tone: story.tone,
-      length: story.length,
-      traits,
-    });
+    const cast: StoryCast | undefined = traits?.cast;
+    const storyContent = cast
+      ? await generateSofiaStory({
+          ...cast,
+          ageGroup: story.child_age_group,
+          tone: story.tone,
+          length: story.length,
+          traits,
+        })
+      : await generateStoryText({
+          childName: story.child_name,
+          ageGroup: story.child_age_group,
+          theme: story.theme,
+          tone: story.tone,
+          length: story.length,
+          traits,
+        });
+
+    // El apodo y las palabras mágicas se ponen aquí: no pasan por la IA que escribe ni por la que dibuja
+    const forReader = (text: string) =>
+      cast ? fillMarks(text, story.child_name, cast.spell || DEFAULT_SPELL) : text;
+    const forPainter = (text: string) =>
+      cast ? fillMarks(text, HEROES[cast.heroId], DEFAULT_SPELL) : text;
 
     // Moderate output
-    const allText = storyContent.paginas.map((p) => p.texto).join(' ');
-    const modResult = moderateText(allText);
-    if (!modResult.safe) {
+    const allText = [storyContent.titulo, ...storyContent.paginas.map((p) => p.texto)].join(' ');
+    if (!(await isSafeForKids(allText))) {
       throw new Error('El contenido generado no pasó los filtros de seguridad. Intenta con otro tema.');
     }
 
     // Deduct text generation credits (premium only)
     const textDeducted = await deductCredits(
-      userId, CREDIT_COSTS.generateText, 'story_text', storyId, 'Generacion de texto'
+      userId, CREDIT_COSTS.generateText, 'story_text', storyId, 'Generación de texto'
     );
     if (textDeducted) creditsSpent += CREDIT_COSTS.generateText;
 
@@ -91,7 +105,7 @@ async function generateStoryAsync(storyId: string, story: Story) {
     const characterDescriptions = storyContent.personajes?.length
       ? storyContent.personajes.map((c) => {
           const agePrefix = c.edad_estimada ? ` (${c.edad_estimada})` : '';
-          return `${c.nombre}${agePrefix}: ${c.descripcion_visual}`;
+          return forPainter(`${c.nombre}${agePrefix}: ${c.descripcion_visual}`);
         }).join('. ')
       : undefined;
 
@@ -99,7 +113,7 @@ async function generateStoryAsync(storyId: string, story: Story) {
     const updatedTraits = { ...traits, characterDescriptions };
     await db.run(
       'UPDATE stories SET title = ?, traits = ? WHERE id = ?',
-      storyContent.titulo, JSON.stringify(updatedTraits), storyId
+      forReader(storyContent.titulo), JSON.stringify(updatedTraits), storyId
     );
 
     // Paso 2: guardar las páginas con su texto. Si algo falla después, el cuento no se pierde.
@@ -107,17 +121,28 @@ async function generateStoryAsync(storyId: string, story: Story) {
     const pages = storyContent.paginas.map((page, index) => ({
       id: uuid(),
       number: index + 1,
-      text: page.texto,
-      prompt: buildImagePrompt({
-        sceneDescription: page.descripcion_escena,
-        childName: story.child_name,
-        ageGroup: story.child_age_group,
-        pageNumber: index + 1,
-        totalPages,
-        artStyle: traits?.artStyle,
-        colorPalette: traits?.colorPalette,
-        characterDescriptions,
-      }),
+      text: forReader(page.texto),
+      prompt: cast
+        ? buildSofiaImagePrompt({
+            ...cast,
+            heroName: HEROES[cast.heroId],
+            scene: forPainter(page.descripcion_escena),
+            sideCharacters: characterDescriptions,
+            artStyle: traits?.artStyle,
+            colorPalette: traits?.colorPalette,
+            pageNumber: index + 1,
+            totalPages,
+          })
+        : buildImagePrompt({
+            sceneDescription: page.descripcion_escena,
+            childName: story.child_name,
+            ageGroup: story.child_age_group,
+            pageNumber: index + 1,
+            totalPages,
+            artStyle: traits?.artStyle,
+            colorPalette: traits?.colorPalette,
+            characterDescriptions,
+          }),
     }));
     for (const page of pages) {
       await db.run(
@@ -140,6 +165,7 @@ async function generateStoryAsync(storyId: string, story: Story) {
             quality: imageQuality,
             storyId,
             pageNumber: page.number,
+            references: cast && [`face${cast.heroId}`, `world${cast.worldId}`],
           });
           await db.run('UPDATE pages SET image_url = ? WHERE id = ?', url, page.id);
           imagesSaved += 1;
@@ -158,7 +184,7 @@ async function generateStoryAsync(storyId: string, story: Story) {
     const imgCost = getImageCost(imageQuality);
     if (imagesSaved > 0) {
       const charged = await deductCredits(
-        userId, imgCost * imagesSaved, 'story_image', storyId, `${imagesSaved} imagenes`
+        userId, imgCost * imagesSaved, 'story_image', storyId, `${imagesSaved} imágenes`
       );
       if (charged) creditsSpent += imgCost * imagesSaved;
     }

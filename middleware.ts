@@ -4,6 +4,7 @@ export default withAuth({
   pages: { signIn: '/login' },
 });
 
+// Explorar, crear y los favoritos funcionan sin cuenta; esto solo existe dentro de una.
 export const config = {
-  matcher: ['/crear/:path*', '/generando/:path*', '/cuento/:path*', '/biblioteca/:path*', '/perfil/:path*'],
+  matcher: ['/generando/:path*', '/cuento/:path*', '/perfil/:path*'],
 };

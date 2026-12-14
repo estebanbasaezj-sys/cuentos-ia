@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import { HEROES, WORLDS, GIFTS } from './catalog';
+
+const heroId = z.number().int().min(0).max(HEROES.length - 1);
+const worldId = z.number().int().min(0).max(WORLDS.length - 1);
+const giftId = z.number().int().min(0).max(GIFTS.length - 1);
+const nickname = z.string().trim().max(30, 'Máximo 30 caracteres');
+const spell = z.string().trim().max(48, 'Máximo 48 caracteres');
 
 export const createStorySchema = z.object({
   childName: z.string().min(1, 'El nombre es obligatorio').max(30, 'Máximo 30 caracteres'),
@@ -9,7 +16,7 @@ export const createStorySchema = z.object({
   tone: z.enum(['tierno', 'divertido', 'educativo'], {
     error: 'Selecciona un tono',
   }),
-  length: z.enum(['corto', 'medio', 'largo'], {
+  length: z.enum(['breve', 'corto', 'normal', 'medio', 'largo'], {
     error: 'Selecciona un largo',
   }),
   artStyle: z.string().optional(),
@@ -21,7 +28,39 @@ export const createStorySchema = z.object({
     mascota: z.string().max(30).optional(),
     colorFavorito: z.string().max(30).optional(),
   }).optional(),
+  // Creador de Sofia: personaje, mundo y objeto de la casa
+  cast: z.object({ heroId, worldId, giftId, spell: spell.optional(), idea: z.string().trim().max(100).optional() }).optional(),
 });
+
+export const guestStorySchema = z.object({
+  heroId,
+  worldId,
+  giftId,
+  length: z.enum(['breve', 'normal']),
+});
+
+export const importStorySchema = z.object({
+  story: guestStorySchema.extend({
+    id: z.string().uuid(),
+    title: z.string().min(1).max(200),
+    pages: z.array(z.string().min(1).max(2000)).min(1).max(8),
+  }),
+  signature: z.string().max(200),
+  nickname: nickname.optional(),
+  spell: spell.optional(),
+});
+
+const storyKey = z.string().min(1).max(64);
+export const preferencesSchema = z.object({
+  avatar: z.number().int().min(0).max(HEROES.length - 1),
+  mute: z.boolean(),
+  big: z.boolean(),
+  night: z.boolean(),
+  voice: z.enum(['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer']),
+  speed: z.number().min(0.5).max(2),
+  favorites: z.array(storyKey).max(500),
+  positions: z.record(storyKey, z.number().int().min(0).max(50)).refine((p) => Object.keys(p).length <= 500),
+}).partial();
 
 export const registerSchema = z.object({
   name: z.string().min(2, 'Mínimo 2 caracteres').max(50),
@@ -54,7 +93,7 @@ export const updatePagesSchema = z.object({
 
 export const narrateStorySchema = z.object({
   voice: z.enum(['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'], {
-    message: 'Selecciona una voz valida',
+    message: 'Selecciona una voz válida',
   }),
 });
 

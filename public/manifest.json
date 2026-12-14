@@ -1,13 +1,17 @@
 {
   "name": "Sofia",
   "short_name": "Sofia",
-  "description": "Crea cuentos infantiles personalizados con inteligencia artificial",
+  "description": "Elige un personaje, un mundo y un objeto mágico, y lee un cuento único",
   "start_url": "/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#FFF7ED",
-  "theme_color": "#7C3AED",
-  "categories": ["education", "kids", "entertainment"],
+  "orientation": "any",
+  "background_color": "#fcfbff",
+  "theme_color": "#7133ef",
+  "categories": [
+    "education",
+    "kids",
+    "entertainment"
+  ],
   "lang": "es-CL",
   "icons": [
     {

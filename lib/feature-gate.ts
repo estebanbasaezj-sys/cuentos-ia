@@ -103,7 +103,7 @@ export async function canRegenerateImage(userId: string): Promise<GateResult> {
 
 export async function countStoriesThisDay(userId: string): Promise<number> {
   const result = await db.get<{ cnt: number }>(
-    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND created_at >= datetime('now', 'start of day')",
+    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND COALESCE(content_type, 'cuento') != 'invitado' AND created_at >= datetime('now', 'start of day')",
     userId
   );
   return result?.cnt || 0;
@@ -111,7 +111,7 @@ export async function countStoriesThisDay(userId: string): Promise<number> {
 
 async function countStoriesThisWeek(userId: string): Promise<number> {
   const result = await db.get<{ cnt: number }>(
-    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND created_at >= datetime('now', '-7 days')",
+    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND COALESCE(content_type, 'cuento') != 'invitado' AND created_at >= datetime('now', '-7 days')",
     userId
   );
   return result?.cnt || 0;
@@ -136,7 +136,7 @@ export async function canNarrateStory(userId: string, pageCount: number): Promis
 
 export async function countStoriesThisMonth(userId: string): Promise<number> {
   const result = await db.get<{ cnt: number }>(
-    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND created_at >= datetime('now', 'start of month')",
+    "SELECT COUNT(*) as cnt FROM stories WHERE user_id = ? AND status != 'failed' AND COALESCE(content_type, 'cuento') != 'invitado' AND created_at >= datetime('now', 'start of month')",
     userId
   );
   return result?.cnt || 0;

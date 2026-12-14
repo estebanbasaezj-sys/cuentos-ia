@@ -42,9 +42,9 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       return NextResponse.json({ error: 'Página no encontrada' }, { status: 404 });
     }
 
+    const traits = story.traits ? JSON.parse(story.traits) : {};
     let prompt = page.image_prompt;
     if (!prompt) {
-      const traits = story.traits ? JSON.parse(story.traits) : {};
       prompt = buildImagePrompt({
         sceneDescription: page.text,
         childName: story.child_name,
@@ -61,11 +61,15 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       quality: (story.image_quality || 'standard') as ImageQuality,
       storyId: params.storyId,
       pageNumber: page.page_number,
+      // Un cuento de invitado no tiene indicaciones de dibujo propias, así que se describe por su texto
+      references: page.image_prompt && traits.cast
+        ? [`face${traits.cast.heroId}`, `world${traits.cast.worldId}`]
+        : undefined,
     });
 
     await db.run("UPDATE pages SET image_url = ?, updated_at = datetime('now') WHERE id = ?", imageUrl, pageId);
     await trackEvent('image_regenerated', userId, { storyId: params.storyId, page: page.page_number });
-    await deductCredits(userId, CREDIT_COSTS.generateImageHigh, 'regen_image', params.storyId, `Regenerar imagen pagina ${page.page_number}`);
+    await deductCredits(userId, CREDIT_COSTS.generateImageHigh, 'regen_image', params.storyId, `Regenerar imagen, página ${page.page_number}`);
 
     return NextResponse.json({ imageUrl });
   } catch (error) {

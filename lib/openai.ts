@@ -1,8 +1,11 @@
-import OpenAI from 'openai';
+import OpenAI, { toFile } from 'openai';
+import fs from 'fs/promises';
+import path from 'path';
 import { z } from 'zod';
-import { buildStoryPrompt } from './prompts';
+import { buildSofiaStoryPrompt, buildStoryPrompt } from './prompts';
 import { saveMedia } from './storage';
-import type { ImageQuality } from './monetization';
+import { moderateText } from './moderation';
+import { PAGES_PER_LENGTH, type ImageQuality } from './monetization';
 
 // Modelos vigentes a diciembre de 2026. Antes de cambiarlos, revisar
 // https://developers.openai.com/api/docs/deprecations
@@ -38,17 +41,7 @@ const storyResultSchema = z.object({
 
 export type StoryResult = z.infer<typeof storyResultSchema>;
 
-export async function generateStoryText(params: {
-  childName: string;
-  ageGroup: string;
-  theme: string;
-  tone: string;
-  length: string;
-  traits?: { mascota?: string; colorFavorito?: string };
-}): Promise<StoryResult> {
-  const pageCounts: Record<string, number> = { corto: 4, medio: 6, largo: 8 };
-  const pageCount = pageCounts[params.length] || 4;
-
+async function writeStory(prompt: string, pageCount: number): Promise<StoryResult> {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     const response = await getOpenAI().chat.completions.create({
       model: TEXT_MODEL,
@@ -60,12 +53,14 @@ export async function generateStoryText(params: {
           role: 'system',
           content: 'Eres un escritor de cuentos infantiles. Responde SOLO con JSON válido, sin markdown ni bloques de código.',
         },
-        { role: 'user', content: buildStoryPrompt({ ...params, pageCount }) },
+        { role: 'user', content: prompt },
       ],
     });
 
     try {
-      return storyResultSchema.parse(JSON.parse(response.choices[0]?.message?.content || ''));
+      const story = storyResultSchema.parse(JSON.parse(response.choices[0]?.message?.content || ''));
+      if (story.paginas.length < pageCount) throw new Error(`faltan páginas (${story.paginas.length}/${pageCount})`);
+      return { ...story, paginas: story.paginas.slice(0, pageCount) };
     } catch (err) {
       console.error(`[Texto] Respuesta inválida (intento ${attempt}/2):`, (err as Error).message);
     }
@@ -73,7 +68,58 @@ export async function generateStoryText(params: {
   throw new Error('No se pudo escribir el cuento. Intenta de nuevo.');
 }
 
+export async function generateStoryText(params: {
+  childName: string;
+  ageGroup: string;
+  theme: string;
+  tone: string;
+  length: string;
+  traits?: { mascota?: string; colorFavorito?: string };
+}): Promise<StoryResult> {
+  const pageCount = PAGES_PER_LENGTH[params.length] || 4;
+  return writeStory(buildStoryPrompt({ ...params, pageCount }), pageCount);
+}
+
+/** Cuento del creador de Sofia. El texto trae las marcas {HEROE} y {FRASE} sin reemplazar. */
+export async function generateSofiaStory(
+  params: Omit<Parameters<typeof buildSofiaStoryPrompt>[0], 'pageCount'> & { length: string }
+): Promise<StoryResult> {
+  const pageCount = PAGES_PER_LENGTH[params.length] || 5;
+  return writeStory(buildSofiaStoryPrompt({ ...params, pageCount }), pageCount);
+}
+
+// ==================== Seguridad ====================
+
+/**
+ * Revisa un texto con el filtro local y con el moderador de OpenAI (gratuito).
+ * Si el moderador no responde queda el filtro local, para no dejar a la familia sin cuento.
+ */
+export async function isSafeForKids(text: string): Promise<boolean> {
+  if (!moderateText(text).safe) return false;
+  try {
+    const result = await getOpenAI().moderations.create(
+      { model: 'omni-moderation-latest', input: text },
+      { timeout: 15_000, maxRetries: 1 }
+    );
+    return !result.results.some((r) => r.flagged);
+  } catch (err) {
+    console.error('[Moderación] No disponible, se usa solo el filtro local:', (err as Error).message);
+    return true;
+  }
+}
+
 // ==================== Imágenes ====================
+
+/** Dibujos de la casa que la IA usa como referencia para conservar personaje y estilo. */
+async function loadReferences(names: string[]) {
+  return Promise.all(
+    names.map(async (name) =>
+      toFile(await fs.readFile(path.join(process.cwd(), 'public', 'art', `${name}.webp`)), `${name}.webp`, {
+        type: 'image/webp',
+      })
+    )
+  );
+}
 
 /** Genera una ilustración, la guarda y devuelve su URL definitiva. */
 export async function generateAndSaveImage(params: {
@@ -81,15 +127,21 @@ export async function generateAndSaveImage(params: {
   quality: ImageQuality;
   storyId: string;
   pageNumber: number;
+  /** Nombres de archivos de public/art, sin extensión. */
+  references?: string[];
 }): Promise<string> {
-  const response = await getOpenAI().images.generate({
+  const options = {
     model: IMAGE_MODEL,
     prompt: params.prompt,
-    size: '1024x1024',
+    size: '1536x1024', // misma proporción que las ilustraciones de la casa
     quality: params.quality === 'high' ? 'medium' : 'low',
     output_format: 'jpeg',
     output_compression: 85,
-  });
+  } as const;
+
+  const response = params.references?.length
+    ? await getOpenAI().images.edit({ ...options, image: await loadReferences(params.references) })
+    : await getOpenAI().images.generate(options);
 
   const base64 = response.data?.[0]?.b64_json;
   if (!base64) throw new Error('El proveedor no devolvió ninguna imagen');
