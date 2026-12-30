@@ -35,6 +35,18 @@ Cualquiera puede crear hasta 3 cuentos al día por conexión sin registrarse. La
 ilustraciones de la casa, así que cuestan una fracción de centavo. Quedan en el navegador y, al crear una cuenta,
 se pueden guardar en ella. El apodo y las palabras mágicas nunca se envían a la IA.
 
+### Protagonista con foto
+
+Con cuenta, una persona adulta puede subir una foto del niño o la niña y la IA la convierte en un personaje
+(`app/api/avatars`). La foto se reduce en el navegador, la revisa el moderador de OpenAI y solo vive durante esa
+petición: no se guarda ni se registra. Se guarda el dibujo y una descripción para mantenerlo igual en todas las
+páginas. Límites en `AVATAR_LIMITS` (`lib/monetization.ts`): 3 por día y 6 guardados.
+
+### Lector
+
+El libro se hojea (`components/sofia/FlipBook.tsx`): abierto muestra el dibujo y su texto juntos; en celular, una
+página con el dibujo arriba. Se abre apenas el texto está escrito y cada ilustración aparece cuando la IA la termina.
+
 ### Correo de recuperación de contraseña
 
 Por defecto usa Gmail (`smtp.gmail.com:465`): `SMTP_USER` es la cuenta y `SMTP_PASS` una
