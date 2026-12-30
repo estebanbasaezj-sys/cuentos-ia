@@ -163,7 +163,7 @@ ${houseScenes.map((scene, i) => `Página ${i + 1}: ${scene}`).join('\n')}`
 PROTAGONISTA: ${HERO_MARK}, ${hero.quien}. Escribe siempre su nombre exactamente así: ${HERO_MARK}, con llaves, también en el título y en las escenas.
 MUNDO: ${world.lugar}.
 OBJETO MÁGICO: ${gift.que}. Es clave para resolver la historia.
-PALABRAS MÁGICAS: ${HERO_MARK} las dice una sola vez, al usar el objeto. Escríbelas exactamente así: «¡${SPELL_MARK}!».
+PALABRAS MÁGICAS: ${HERO_MARK} las dice una sola vez, al usar el objeto. Escríbelas exactamente así: «¡${SPELL_MARK}!», con las llaves. La app las cambia por las que eligió la familia: no inventes otras palabras mágicas.
 TONO: ${params.tone}.
 ${extras.join('\n')}
 
@@ -171,6 +171,7 @@ ${sceneRules}
 
 ESTILO:
 - Cada página tiene 2 o 3 oraciones cortas, de 25 a 45 palabras en total, con vocabulario para la edad.
+- No describas cómo se ve ${HERO_MARK} (pelo, ropa, lentes): eso ya lo muestran los dibujos.
 - Humor, detalles sorprendentes y sonidos. Diálogos con raya (—). Nada de moralejas explícitas.
 - El final resuelve el problema y deja una imagen divertida o tierna.
 - Cada "descripcion_escena" muestra exactamente el momento que cuenta el texto de ESA página: los mismos

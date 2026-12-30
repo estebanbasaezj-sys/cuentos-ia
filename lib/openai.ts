@@ -212,7 +212,7 @@ export async function drawAvatar(photo: Buffer): Promise<Buffer> {
   return Buffer.from(base64, 'base64');
 }
 
-const avatarSheetSchema = z.object({ look: z.string().min(10).max(600), quien: z.string().min(3).max(160) });
+const avatarSheetSchema = z.object({ look: z.string().min(10).max(600), quien: z.string().min(3).max(80) });
 
 /** Describe el personaje dibujado (no la foto) para que el texto y las páginas lo mantengan igual. */
 export async function describeAvatar(drawing: Buffer): Promise<{ look: string; quien: string }> {
@@ -235,7 +235,7 @@ export async function describeAvatar(drawing: Buffer): Promise<{ look: string; q
               'Describe a este personaje ilustrado. Responde con {"look": "...", "quien": "..."}.\n' +
               'look: en inglés, 30 a 60 palabras, para un ilustrador: edad aproximada, tono de piel, pelo (color, largo, peinado), ' +
               'ojos, lentes o pecas si tiene, y ropa completa con colores. Sin nombre.\n' +
-              'quien: en español, una frase corta como «una niña de rizos negros y chaqueta roja». Sin nombre.',
+              'quien: en español, de 3 a 7 palabras, como «una niña curiosa» o «un niño de lentes». Sin nombre.',
           },
           { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${drawing.toString('base64')}` } },
         ],
