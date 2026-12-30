@@ -1,6 +1,6 @@
 import db from './db';
 import { getOrCreateWallet, canAfford } from './wallet';
-import { FREE_LIMITS, PREMIUM_LIMITS, estimateStoryCost, isStylePremium, isLengthPremium, CREDIT_COSTS, isAdminEmail, estimateNarrationCost } from './monetization';
+import { AVATAR_LIMITS, FREE_LIMITS, PREMIUM_LIMITS, estimateStoryCost, isStylePremium, isLengthPremium, CREDIT_COSTS, isAdminEmail, estimateNarrationCost } from './monetization';
 import { countEventsToday } from './telemetry';
 import type { GateResult } from '@/types';
 import type { ImageQuality } from './monetization';
@@ -140,4 +140,16 @@ export async function countStoriesThisMonth(userId: string): Promise<number> {
     userId
   );
   return result?.cnt || 0;
+}
+
+export async function canCreateAvatar(userId: string): Promise<GateResult> {
+  const saved = await db.get<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM avatars WHERE user_id = ?', userId);
+  if ((saved?.cnt || 0) >= AVATAR_LIMITS.maxSaved) {
+    return { allowed: false, reason: 'avatar_full', paywallType: 'info' };
+  }
+  if (await isAdminUser(userId)) return { allowed: true };
+  if ((await countEventsToday('avatar_created', userId)) >= AVATAR_LIMITS.perDay) {
+    return { allowed: false, reason: 'daily_avatars', paywallType: 'info' };
+  }
+  return { allowed: true };
 }

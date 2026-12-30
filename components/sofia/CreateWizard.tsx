@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { GIFTS, HEROES, STORY_LENGTHS, WORLDS, DEFAULT_SPELL, type StoryLength } from "@/lib/catalog";
 import { AGE_GROUPS, ART_STYLES, COLOR_PALETTES, TONES } from "@/lib/constants";
 import { useSofia, type Draft, type FamilyOptions } from "./SofiaProvider";
 import DialogHead from "./DialogHead";
-import { Btn, Picks } from "./ui";
+import { Btn, Icon, Picks, Tile } from "./ui";
+import AvatarMaker from "./AvatarMaker";
+import type { Avatar } from "@/types";
 import { readLocal, writeLocal } from "./usePreferences";
 
 const FAMILY: FamilyOptions = {
   age: "3-5",
   tone: "divertido",
-  idea: "",
   artStyle: "sofia",
   colorPalette: "",
   pet: "",
@@ -20,11 +21,19 @@ const FAMILY: FamilyOptions = {
   dedication: "",
 };
 
-type Step = "hero" | "world" | "gift" | "details";
+type Step = "hero" | "photo" | "world" | "gift" | "details";
+
+/** Ideas para empezar: se pueden tocar y después cambiar. */
+const IDEAS = [
+  "Perder el miedo a la oscuridad",
+  "El primer día en el jardín infantil",
+  "Aprender a compartir los juguetes",
+  "Una fiesta de cumpleaños sorpresa",
+];
 
 /** Personaje → mundo → objeto mágico → crear. Si se entra por un mundo, no se vuelve a preguntar. */
 export default function CreateWizard({ world: preset, saved }: { world?: number; saved?: Draft }) {
-  const { create, chime, dialogRef, userId, isPremium, setView } = useSofia();
+  const { create, chime, dialogRef, userId, isPremium, setView, toast } = useSofia();
   const [step, setStep] = useState<Step>(saved ? "details" : "hero");
   const [hero, setHero] = useState<number | undefined>(saved?.heroId);
   const [world, setWorld] = useState<number | undefined>(saved?.worldId ?? preset);
@@ -33,6 +42,20 @@ export default function CreateWizard({ world: preset, saved }: { world?: number;
   const [spell, setSpell] = useState(saved?.spell ?? "");
   const [length, setLength] = useState<StoryLength>(saved?.length ?? "normal");
   const [family, setFamily] = useState<FamilyOptions>(saved?.family ?? FAMILY);
+  const [idea, setIdea] = useState(saved?.idea ?? "");
+  const [avatar, setAvatar] = useState<Avatar | undefined>(saved?.avatar);
+  const [avatars, setAvatars] = useState<Avatar[]>([]);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadAvatars = useCallback(() => {
+    fetch("/api/avatars")
+      .then((r) => (r.ok ? r.json() : { avatars: [] }))
+      .then((d) => setAvatars(d.avatars || []))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (userId) loadAvatars();
+  }, [userId, loadAvatars]);
 
   useEffect(() => {
     // Edad, tono y estilo casi siempre se repiten; la idea y la dedicatoria, no
@@ -50,17 +73,84 @@ export default function CreateWizard({ world: preset, saved }: { world?: number;
     setStep(next);
   };
 
+  const afterHero = () => go(preset != null ? "gift" : "world");
+
+  const pickAvatar = (a: Avatar) => {
+    setAvatar(a);
+    setHero(0); // el personaje de la casa solo se usa si el propio no está
+    setNickname(a.name);
+    afterHero();
+  };
+
+  const removeAvatar = (a: Avatar) =>
+    toast(`¿Borrar a ${a.name}? Los cuentos que ya tiene no cambian.`, {
+      label: "Borrar",
+      run: async () => {
+        const res = await fetch(`/api/avatars/${a.id}`, { method: "DELETE" }).catch(() => null);
+        if (!res?.ok) return toast("No pudimos borrarlo. Intenta de nuevo.");
+        setAvatars((list) => list.filter((x) => x.id !== a.id));
+        if (avatar?.id === a.id) setAvatar(undefined);
+        toast(`${a.name} ya no está en tus personajes.`);
+      },
+    });
+
+  if (step === "photo") {
+    return (
+      <AvatarMaker
+        onBack={() => setStep("hero")}
+        onDone={(a) => {
+          setAvatars((list) => [a, ...list.filter((x) => x.id !== a.id)]);
+          pickAvatar(a);
+        }}
+      />
+    );
+  }
+
   if (step === "hero") {
     return (
       <>
         <DialogHead title="¿Quién protagoniza tu cuento?" />
+        <div className="grid pick">
+          <button
+            type="button"
+            className="tile photo"
+            onClick={() =>
+              userId
+                ? go("photo")
+                : setView({ type: "gate", gate: { allowed: false, reason: "avatar_account", paywallType: "account" } })
+            }
+          >
+            <Icon name="camera" size={44} />
+            <span>Con una foto</span>
+          </button>
+          {avatars.map((a) => (
+            <Tile
+              key={a.id}
+              label={deleting ? `Borrar a ${a.name}` : a.name}
+              src={a.image_url}
+              selected={!deleting && avatar?.id === a.id}
+              className={deleting ? "dim" : ""}
+              onClick={() => (deleting ? removeAvatar(a) : pickAvatar(a))}
+              eager
+            />
+          ))}
+        </div>
+        {avatars.length > 0 && (
+          <p>
+            <button type="button" className="link" onClick={() => setDeleting((d) => !d)}>
+              {deleting ? "Listo" : "Borrar un personaje"}
+            </button>
+          </p>
+        )}
         <Picks
           items={HEROES}
           art="face"
-          selected={hero}
+          selected={avatar ? undefined : hero}
           onPick={(i) => {
+            setAvatar(undefined);
+            if (avatar && nickname === avatar.name) setNickname("");
             setHero(i);
-            go(preset != null ? "gift" : "world");
+            afterHero();
           }}
         />
       </>
@@ -114,9 +204,12 @@ export default function CreateWizard({ world: preset, saved }: { world?: number;
       nickname: nickname.trim(),
       spell: spell.trim(),
       length,
+      idea: idea.trim() || undefined,
+      avatar,
       family: userId ? family : undefined,
     });
   };
+  const heroName = avatar?.name || HEROES[hero];
 
   return (
     <form
@@ -125,13 +218,30 @@ export default function CreateWizard({ world: preset, saved }: { world?: number;
         submit();
       }}
     >
-      <DialogHead title={`${HEROES[hero]} · ${WORLDS[world]}`} onBack={() => setStep("gift")} />
-      <p>{GIFTS[gift]}</p>
+      <DialogHead title={`${heroName} · ${WORLDS[world]}`} onBack={() => setStep("gift")} />
+      <label className="idea">
+        ¿De qué quieres que trate tu cuento?
+        <textarea
+          rows={3}
+          maxLength={200}
+          placeholder={`Ej.: ${heroName} pierde el miedo a la oscuridad con ayuda de una luciérnaga`}
+          value={idea}
+          onChange={(e) => setIdea(e.target.value)}
+        />
+        <small>Opcional. Si lo dejas en blanco, Sofia inventa la historia.</small>
+      </label>
+      <div className="chips" aria-label="Ideas para empezar">
+        {IDEAS.map((text) => (
+          <Btn key={text} aria-pressed={idea === text} onClick={() => setIdea(text)}>
+            {text}
+          </Btn>
+        ))}
+      </div>
       <label>
         Apodo del personaje (opcional)
         <input
           maxLength={20}
-          placeholder={HEROES[hero]}
+          placeholder={heroName}
           value={nickname}
           onChange={(e) => setNickname(e.target.value)}
           autoComplete="off"
@@ -197,10 +307,6 @@ function FamilyFields({
     <details className="family">
       <summary>Opciones para familias</summary>
       <div className="fields">
-        <label className="wide">
-          ¿De qué trata el cuento?
-          <input {...text("idea", 100, "Ej.: perder el miedo a la oscuridad")} />
-        </label>
         <label>
           Edad
           <select value={value.age} onChange={(e) => onChange({ age: e.target.value })}>

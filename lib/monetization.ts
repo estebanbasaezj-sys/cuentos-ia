@@ -34,6 +34,13 @@ export const GUEST_LIMITS = {
   totalPerDay: Number(process.env.GUEST_STORIES_PER_DAY ?? 200),
 };
 
+// --- Protagonistas creados con una foto (solo con cuenta) ---
+// Cada uno cuesta una ilustración en OpenAI.
+export const AVATAR_LIMITS = {
+  perDay: 3,
+  maxSaved: 6,
+};
+
 // --- Plan Premium: features ---
 export const PREMIUM_FEATURES = {
   monthlyCredits: 60,

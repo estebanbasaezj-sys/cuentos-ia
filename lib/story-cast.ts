@@ -1,6 +1,8 @@
 // Fichas para la IA: cómo son los personajes y mundos que aparecen en las ilustraciones de la casa.
 // Mantienen el mismo aspecto en todas las páginas y hacen que el texto calce con el dibujo.
 
+import type { StoryCast } from '@/types';
+
 export const HERO_SHEETS = [
   {
     quien: 'un zorrito curioso y juguetón de bufanda turquesa',
@@ -93,3 +95,19 @@ export const GIFT_SHEETS = [
 
 export const SOFIA_STYLE =
   'Polished 3D animated feature film look for young children: big expressive glossy eyes, soft fur and fabric detail, rich saturated colors, magical warm light, tiny sparkles, lush detailed background';
+
+
+/** Cómo es el protagonista: el de la casa o el creado con una foto. */
+export function heroSheet(cast: Pick<StoryCast, 'heroId' | 'avatar'>): { quien: string; look: string } {
+  return cast.avatar
+    ? { quien: cast.avatar.quien, look: cast.avatar.look }
+    : HERO_SHEETS[cast.heroId] ?? HERO_SHEETS[0];
+}
+
+/**
+ * Imágenes que la IA recibe como referencia para dibujar cada página: el protagonista y su mundo.
+ * Un nombre es un dibujo de public/art; una dirección, el dibujo del protagonista propio.
+ */
+export function castReferences(cast: Pick<StoryCast, 'heroId' | 'worldId' | 'avatar'>): string[] {
+  return [cast.avatar ? cast.avatar.image_url : `face${cast.heroId}`, `world${cast.worldId}`];
+}

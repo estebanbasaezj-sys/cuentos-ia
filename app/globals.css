@@ -926,6 +926,513 @@ a:not(.b) {
   }
 }
 
+/* --- Libro que se hojea ----------------------------------------------------
+   Libro abierto: el dibujo a la izquierda y su texto a la derecha, siempre juntos.
+   Celular vertical: una página por vez, dibujo arriba y texto abajo. */
+
+/* Leyendo, la ventana se agranda para que el libro abierto luzca */
+dialog:has(.reader) {
+  width: min(1180px, 96%);
+}
+
+.flip {
+  display: flex;
+  justify-content: center;
+  margin: 4px auto 0;
+}
+
+.flip.one {
+  overflow: hidden; /* la hoja que se va por la izquierda desaparece en el borde */
+  padding: 4px 0 12px;
+}
+
+.flip-stage {
+  position: relative;
+  perspective: 2400px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.6s cubic-bezier(0.45, 0.05, 0.3, 1);
+}
+
+.flip.two .flip-stage {
+  width: min(100%, calc((94dvh - 250px) * 8 / 3));
+  aspect-ratio: 8 / 3;
+}
+
+.flip.one .flip-stage {
+  width: min(100%, calc((100dvh - 230px) * 5 / 8));
+  aspect-ratio: 5 / 8;
+}
+
+.slot,
+.leaf {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+
+.flip.two .slot.left {
+  left: 0;
+  width: 50%;
+}
+
+.flip.two .slot.right,
+.flip.two .leaf {
+  left: 50%;
+  width: 50%;
+}
+
+.flip.one .slot.right,
+.flip.one .leaf {
+  left: 0;
+  width: 100%;
+}
+
+.leaf {
+  z-index: 2;
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.face.back {
+  transform: rotateY(180deg);
+}
+
+.slot,
+.face {
+  container-type: inline-size;
+}
+
+/* La hoja: papel con sombra del lomo hacia adentro */
+.slot > *,
+.face > * {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 12px 28px #251e5824;
+}
+
+.slot.right > *,
+.face.front > * {
+  border-radius: 3px 16px 16px 3px;
+}
+
+.slot.left > *,
+.face.back > * {
+  border-radius: 16px 3px 3px 16px;
+}
+
+.slot > *::after,
+.face > *::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to right, #251e5826, transparent 8%);
+}
+
+.slot.left > *::after,
+.face.back > *::after {
+  background: linear-gradient(to left, #251e5826, transparent 8%);
+}
+
+.face-cover > img,
+.face-pic > img,
+.face-page .pic > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+/* Portada */
+.face-cover .title {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 34% 9% 8%;
+  background: linear-gradient(transparent, #1a0f45e0 72%);
+  color: white;
+}
+
+.face-cover h3 {
+  margin: 0;
+  font: 600 clamp(22px, 8.5cqi, 40px) / 1.08 var(--display);
+  text-shadow: 0 2px 8px #1a0f4599;
+  text-wrap: balance;
+}
+
+.face-cover .title p {
+  margin: 10px 0 0;
+  font-size: clamp(13px, 3.4cqi, 16px);
+  opacity: 0.88;
+}
+
+/* Texto de cada página */
+.words {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 9% 10% 12%;
+  text-align: left;
+  font: 750 clamp(14px, 5cqi, 23px) / 1.52 var(--text);
+  color: var(--ink);
+}
+
+.face-text .words {
+  position: absolute;
+  inset: 0;
+}
+
+.words p {
+  margin: 0;
+  overflow: auto;
+  text-wrap: pretty;
+}
+
+/* La primera letra de cada página, como en los libros ilustrados */
+.face-text .words p::first-letter {
+  float: left;
+  font: 600 2.35em / 0.82 var(--display);
+  color: var(--violet);
+  margin: 0.08em 0.1em 0 0;
+}
+
+.words small {
+  position: absolute;
+  inset: auto 0 4.5%;
+  text-align: center;
+  font: 600 14px var(--display);
+  color: #9a93c9;
+}
+
+.big .words {
+  font-size: clamp(17px, 6.3cqi, 30px);
+}
+
+.face-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.face-page .pic {
+  position: relative;
+  flex: none;
+  aspect-ratio: 3 / 2;
+}
+
+.face-page .words {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  justify-content: flex-start;
+  padding: 6% 8% 11%;
+  font-size: clamp(16px, 5.5cqi, 21px);
+}
+
+.big .face-page .words {
+  font-size: clamp(19px, 7cqi, 26px);
+}
+
+/* Página sin dibujo todavía */
+.painting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--violet-soft);
+}
+
+.painting > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.5;
+  filter: saturate(0.45) blur(3px);
+}
+
+.painting.live::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, #ffffffa6 50%, transparent 70%) 0 0 / 300% 100%;
+  animation: shine 1.6s linear infinite;
+}
+
+.painting p {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 18px;
+  border-radius: 30px;
+  background: white;
+  color: var(--violet);
+  font: 600 clamp(15px, 4.4cqi, 19px) var(--display);
+  box-shadow: 0 6px 16px #251e5824;
+}
+
+.brush {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--gold);
+  animation: hop 1.1s ease-in-out infinite;
+}
+
+.painting button {
+  position: relative;
+}
+
+/* Fin y reverso de la hoja */
+.face-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(160deg, #8d52ff, #5a26d6) !important;
+  color: white;
+}
+
+.face-end .fin {
+  margin: 0;
+  font: 600 clamp(44px, 17cqi, 76px) / 1 var(--display);
+}
+
+.face-end p {
+  margin: 0 0 10px;
+  font-size: 15px;
+  opacity: 0.85;
+}
+
+.slot.left > .face-end {
+  border-radius: 16px;
+}
+
+.face-end .light {
+  background: white;
+}
+
+.face-back {
+  background: linear-gradient(to left, #ece6fb, #faf8ff 40%) !important;
+}
+
+.reader footer {
+  margin-top: 10px;
+}
+
+.count {
+  min-height: 1.3em;
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: #6d6896;
+}
+
+.count.live {
+  color: var(--violet);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .flip-stage {
+    cursor: grab;
+  }
+  .flip-stage:active {
+    cursor: grabbing;
+  }
+}
+
+.night .slot > *:not(.face-cover):not(.face-end),
+.night .face > *:not(.face-cover):not(.face-end) {
+  background: #2c2952;
+  color: #fff9df;
+}
+
+.night .words {
+  color: #fff9df;
+}
+
+.night .face-text .words p::first-letter {
+  color: var(--gold);
+}
+
+.night .face-back {
+  background: linear-gradient(to left, #24213f, #35315f 40%) !important;
+}
+
+.night .count {
+  color: #cfc9f5;
+}
+
+/* --- Creador: protagonista con foto e idea del cuento --------------------- */
+
+.tile.photo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(150deg, var(--violet-soft), #fff4d1);
+  color: var(--violet);
+  border: 3px dashed #c4afff;
+  box-shadow: none;
+}
+
+.tile.photo span {
+  position: static;
+  padding: 0;
+  background: none;
+  color: var(--violet);
+  text-shadow: none;
+}
+
+.link {
+  color: #7035e0;
+  font-size: 16px;
+  text-decoration: underline;
+  padding: 6px;
+}
+
+.idea {
+  margin-top: 6px;
+  font-size: 19px;
+}
+
+.idea textarea {
+  margin-top: 8px;
+  min-height: 92px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.idea small,
+.avatar-form .hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 650;
+  color: #6d6896;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -4px 0 10px;
+}
+
+.chips .light {
+  padding: 8px 14px;
+  font-size: 15px;
+}
+
+.chips [aria-pressed='true'] {
+  outline: 3px solid #8750ff;
+}
+
+.photo-pick {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(240px, 66%);
+  aspect-ratio: 1;
+  margin: 16px auto 4px;
+  border-radius: 50%;
+  border: 3px dashed #c4afff;
+  background: #f7f3ff;
+  color: var(--violet);
+  font: 600 20px var(--display);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.photo-pick img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-pick input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.photo-pick:focus-within {
+  outline: 4px solid #8750ff;
+  outline-offset: 3px;
+}
+
+.consent {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.consent input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  accent-color: var(--violet);
+}
+
+p.error {
+  padding: 10px 14px;
+  border-radius: 14px;
+}
+
+.avatar-result {
+  display: block;
+  width: min(560px, 100%);
+  margin: 8px auto;
+  border-radius: 26px;
+  box-shadow: 0 10px 26px #251e5833;
+}
+
+.avatar-drawing {
+  position: relative;
+  width: min(240px, 66%);
+  aspect-ratio: 1;
+  margin: 12px auto;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--violet-soft);
+}
+
+.avatar-drawing img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.6;
+  filter: blur(3px) saturate(0.6);
+}
+
+.avatar-drawing::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, #ffffffb3 50%, transparent 70%) 0 0 / 300% 100%;
+  animation: shine 1.4s linear infinite;
+}
+
 /* ==========================================================================
    Tablet
    ========================================================================== */
@@ -1220,6 +1727,19 @@ a:not(.b) {
   }
   dialog h2 {
     margin: 6px 0 10px;
+  }
+}
+
+/* Celular en horizontal: el libro abierto usa casi todo el alto */
+@media (max-height: 500px) and (min-width: 540px) {
+  .flip.two .flip-stage {
+    width: min(100%, calc((94dvh - 150px) * 8 / 3));
+  }
+  .reader footer {
+    margin-top: 6px;
+  }
+  .reader .count:not(.live) {
+    display: none;
   }
 }
 

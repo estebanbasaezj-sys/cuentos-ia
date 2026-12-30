@@ -1,6 +1,7 @@
 import { ART_STYLES, COLOR_PALETTES } from './constants';
 import { HERO_MARK, SPELL_MARK } from './catalog';
-import { HERO_SHEETS, WORLD_SHEETS, GIFT_SHEETS, SOFIA_STYLE } from './story-cast';
+import { WORLD_SHEETS, GIFT_SHEETS, SOFIA_STYLE, heroSheet } from './story-cast';
+import type { AvatarSheet } from '@/types';
 
 export function buildStoryPrompt(params: {
   childName: string;
@@ -124,13 +125,20 @@ export function buildSofiaStoryPrompt(params: {
   traits?: { mascota?: string; colorFavorito?: string };
   /** true: el cuento se ilustra con los dibujos de la casa y debe calzar con ellos. */
   houseArt?: boolean;
+  /** Protagonista creado con una foto. */
+  avatar?: AvatarSheet;
 }): string {
-  const hero = HERO_SHEETS[params.heroId];
+  const hero = heroSheet(params);
   const world = WORLD_SHEETS[params.worldId];
   const gift = GIFT_SHEETS[params.giftId];
 
   const extras: string[] = [];
-  if (params.idea) extras.push(`El cuento trata de: ${params.idea}.`);
+  if (params.idea) {
+    extras.push(
+      `LO MÁS IMPORTANTE: la familia pidió un cuento sobre «${params.idea}». La historia entera debe tratar de eso; ` +
+        'el mundo y el objeto mágico están al servicio de esa idea.'
+    );
+  }
   if (params.traits?.mascota) extras.push(`Aparece su mascota: ${params.traits.mascota}.`);
   if (params.traits?.colorFavorito) extras.push(`El color ${params.traits.colorFavorito} tiene un papel en la historia.`);
 
@@ -165,6 +173,8 @@ ESTILO:
 - Cada página tiene 2 o 3 oraciones cortas, de 25 a 45 palabras en total, con vocabulario para la edad.
 - Humor, detalles sorprendentes y sonidos. Diálogos con raya (—). Nada de moralejas explícitas.
 - El final resuelve el problema y deja una imagen divertida o tierna.
+- Cada "descripcion_escena" muestra exactamente el momento que cuenta el texto de ESA página: los mismos
+  personajes, objetos y acciones, en el mismo lugar. Nada que el texto no diga y nada de otra página.
 - Español latinoamericano neutro.
 - PROHIBIDO: violencia, miedo intenso, peligro real, contenido sexual, marcas, datos personales o de contacto.
 
@@ -178,6 +188,9 @@ RESPONDE ÚNICAMENTE con JSON válido, con esta estructura:
 
 export function buildSofiaImagePrompt(params: {
   heroId: number;
+  avatar?: AvatarSheet;
+  /** Texto de la página, para que el dibujo cuente lo mismo. */
+  pageText?: string;
   worldId: number;
   giftId: number;
   heroName: string;
@@ -199,12 +212,15 @@ ${custom
     ? `Art style: ${custom.prompt}. Repaint everything in this style: use the references only for the character's features, clothes and the place, NOT for their 3D rendering.`
     : `Art style: same as the references. ${SOFIA_STYLE}`}
 ${palette ? `Color palette: ${palette.prompt}` : ''}
-Main character: ${params.heroName}, ${HERO_SHEETS[params.heroId].look}. Same appearance and clothes on every page.
+Main character: ${params.heroName}, ${heroSheet(params).look}. Same appearance and clothes on every page.
 World: ${WORLD_SHEETS[params.worldId].look}.
 Magic object, only if the scene mentions it: ${GIFT_SHEETS[params.giftId].look}.
 ${params.sideCharacters ? `Other characters, same look on every page: ${params.sideCharacters}` : ''}
 
 SCENE: ${params.scene}
-
+${params.pageText ? `
+This page of the book reads (in Spanish): «${params.pageText}»
+The picture must show this exact moment, with every character and object it mentions.
+` : ''}
 RULES: full bodies visible, main action centered, cheerful and safe for young children, nothing scary, only one ${params.heroName}, NO text, letters, numbers, logos or frames.`;
 }

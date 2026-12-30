@@ -13,7 +13,7 @@ import {
 } from "react";
 import { getSession, useSession } from "next-auth/react";
 import { usePathname, useRouter } from "next/navigation";
-import type { GateResult, Story, UsageInfo } from "@/types";
+import type { Avatar, GateResult, Story, UsageInfo } from "@/types";
 import { GIFTS, HEROES, WORLDS, type StoryLength } from "@/lib/catalog";
 import { guestBook, ownBook, taleBooks, type Book, type GuestEntry } from "@/lib/books";
 import { readLocal, usePreferences, writeLocal, type Preferences } from "./usePreferences";
@@ -22,7 +22,6 @@ import SofiaDialog from "./SofiaDialog";
 export interface FamilyOptions {
   age: string;
   tone: string;
-  idea: string;
   artStyle: string;
   colorPalette: string;
   pet: string;
@@ -39,6 +38,10 @@ export interface Draft {
   nickname: string;
   spell: string;
   length: StoryLength;
+  /** De qué quiere la familia que trate el cuento. */
+  idea?: string;
+  /** Protagonista creado con una foto: reemplaza al personaje de la casa. */
+  avatar?: Avatar;
   family?: FamilyOptions;
 }
 
@@ -283,7 +286,7 @@ export function SofiaProvider({ children }: { children: ReactNode }) {
         const res = await fetch("/api/guest/story", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ heroId, worldId, giftId, length }),
+          body: JSON.stringify({ heroId, worldId, giftId, length, idea: draft.idea || undefined }),
           signal: AbortSignal.timeout(110_000),
         });
         const data = await res.json();
@@ -318,16 +321,16 @@ export function SofiaProvider({ children }: { children: ReactNode }) {
 
   const createWithAccount = useCallback(
     async (draft: Draft) => {
-      const { heroId, worldId, giftId, family } = draft;
+      const { heroId, worldId, giftId, family, avatar } = draft;
       setJob({ id: null, kind: "own", draft, heroId, worldId, giftId, status: "working", stage: "queued", progress: 3 });
       setView({ type: "making" });
       const post = (url: string, body: unknown) =>
         fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       try {
         const res = await post("/api/stories", {
-          childName: draft.nickname || HEROES[heroId],
+          childName: draft.nickname || avatar?.name || HEROES[heroId],
           childAgeGroup: family?.age || "3-5",
-          theme: family?.idea || WORLDS[worldId],
+          theme: WORLDS[worldId],
           tone: family?.tone || "divertido",
           length: draft.length,
           artStyle: family?.artStyle || "sofia",
@@ -335,7 +338,14 @@ export function SofiaProvider({ children }: { children: ReactNode }) {
           authorName: family?.author || undefined,
           dedication: family?.dedication || undefined,
           traits: { mascota: family?.pet || undefined, colorFavorito: family?.color || undefined },
-          cast: { heroId, worldId, giftId, spell: draft.spell || undefined, idea: family?.idea || undefined },
+          cast: {
+            heroId,
+            worldId,
+            giftId,
+            spell: draft.spell || undefined,
+            idea: draft.idea || undefined,
+            avatarId: avatar?.id,
+          },
         });
         const data = await res.json();
         if (data.gate) {
@@ -428,6 +438,13 @@ export function SofiaProvider({ children }: { children: ReactNode }) {
           refreshUsage();
           if (viewRef.current?.type === "making") void openStory(followedId);
           else toast(`«${data.title}» está listo`, { label: "Leer", run: () => void openStory(followedId) });
+          return;
+        }
+        // El texto ya está: el libro se abre y los dibujos aparecen mientras se lee
+        if (res.ok && data.status === "generating_images" && viewRef.current?.type === "making") {
+          setJob(null);
+          void refreshStories();
+          void openStory(followedId);
           return;
         }
         if (res.ok && data.status === "failed") {

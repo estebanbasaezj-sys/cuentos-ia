@@ -14,7 +14,8 @@ export type EventType =
   | 'narration_generated'
   | 'image_regenerated'
   | 'guest_story'
-  | 'guest_story_imported';
+  | 'guest_story_imported'
+  | 'avatar_created';
 
 export async function countEventsToday(eventType: EventType, userId: string): Promise<number> {
   const result = await db.get<{ cnt: number }>(

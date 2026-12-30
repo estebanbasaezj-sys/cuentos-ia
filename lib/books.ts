@@ -13,6 +13,8 @@ export interface Book {
   audio?: (string | null)[];
   pageIds?: string[];
   credits?: string;
+  /** La IA todavía está dibujando: las ilustraciones van apareciendo mientras se lee. */
+  live?: boolean;
 }
 
 /** Cuento de invitado tal como lo firmó el servidor, más lo que la familia escribió en su equipo. */
@@ -85,7 +87,7 @@ function credits(traits: ReturnType<typeof parseTraits>): string | undefined {
 }
 
 export function storyBook(
-  story: Pick<Story, "id" | "title" | "theme" | "traits">,
+  story: Pick<Story, "id" | "title" | "theme" | "traits"> & Partial<Pick<Story, "status">>,
   pages: ReaderPage[],
   kind: "own" | "shared"
 ): Book {
@@ -99,6 +101,7 @@ export function storyBook(
     pageIds: pages.map((p) => p.id),
     fallback: houseCover(story),
     credits: credits(parseTraits(story.traits)),
+    live: story.status === "queued" || story.status === "generating_text" || story.status === "generating_images",
   };
 }
 

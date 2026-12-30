@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { z } from 'zod';
 import { buildSofiaStoryPrompt, buildStoryPrompt } from './prompts';
+import { SOFIA_STYLE } from './story-cast';
 import { saveMedia } from './storage';
 import { moderateText } from './moderation';
 import { PAGES_PER_LENGTH, type ImageQuality } from './monetization';
@@ -110,15 +111,31 @@ export async function isSafeForKids(text: string): Promise<boolean> {
 
 // ==================== Imágenes ====================
 
-/** Dibujos de la casa que la IA usa como referencia para conservar personaje y estilo. */
-async function loadReferences(names: string[]) {
-  return Promise.all(
-    names.map(async (name) =>
-      toFile(await fs.readFile(path.join(process.cwd(), 'public', 'art', `${name}.webp`)), `${name}.webp`, {
-        type: 'image/webp',
-      })
-    )
+/**
+ * Dibujos que la IA usa como referencia para conservar personaje y estilo: un nombre es un dibujo
+ * de public/art; una dirección, el dibujo de un protagonista propio. Si uno ya no existe se omite.
+ */
+async function loadReferences(refs: string[]) {
+  const files = await Promise.all(
+    refs.map(async (ref, i) => {
+      try {
+        if (/^https?:\/\//.test(ref)) {
+          const res = await fetch(ref, { signal: AbortSignal.timeout(20_000) });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return toFile(Buffer.from(await res.arrayBuffer()), `ref${i}.jpg`, { type: 'image/jpeg' });
+        }
+        const file = ref.startsWith('/')
+          ? path.join(process.cwd(), 'public', ref)
+          : path.join(process.cwd(), 'public', 'art', `${ref}.webp`);
+        const type = file.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+        return toFile(await fs.readFile(file), path.basename(file), { type });
+      } catch (err) {
+        console.error('[Imagen] No se pudo leer una referencia:', (err as Error).message);
+        return null;
+      }
+    })
   );
+  return files.filter((f): f is NonNullable<typeof f> => f !== null);
 }
 
 /** Genera una ilustración, la guarda y devuelve su URL definitiva. */
@@ -139,8 +156,9 @@ export async function generateAndSaveImage(params: {
     output_compression: 85,
   } as const;
 
-  const response = params.references?.length
-    ? await getOpenAI().images.edit({ ...options, image: await loadReferences(params.references) })
+  const references = params.references?.length ? await loadReferences(params.references) : [];
+  const response = references.length
+    ? await getOpenAI().images.edit({ ...options, image: references })
     : await getOpenAI().images.generate(options);
 
   const base64 = response.data?.[0]?.b64_json;
@@ -151,6 +169,80 @@ export async function generateAndSaveImage(params: {
     Buffer.from(base64, 'base64'),
     'image/jpeg'
   );
+}
+
+// ==================== Protagonista con foto ====================
+
+/** El moderador de OpenAI también revisa imágenes. Si no responde, no se arriesga: se rechaza. */
+export async function isSafePhoto(dataUrl: string): Promise<boolean> {
+  try {
+    const result = await getOpenAI().moderations.create(
+      { model: 'omni-moderation-latest', input: [{ type: 'image_url', image_url: { url: dataUrl } }] },
+      { timeout: 20_000, maxRetries: 1 }
+    );
+    return !result.results.some((r) => r.flagged);
+  } catch (err) {
+    console.error('[Moderación] No se pudo revisar la foto:', (err as Error).message);
+    return false;
+  }
+}
+
+const AVATAR_PROMPT = `Image 1 is a photo of a child. Image 2 only shows the art style to copy.
+Create an ORIGINAL children's storybook character inspired by the child in image 1, drawn in the art style of image 2.
+Keep what makes the child recognizable: skin tone, hair color, length and style, eye color, face shape, freckles, glasses
+and the colors of their clothes. Make them cute and friendly, a little stylized, never realistic or photographic.
+${SOFIA_STYLE}.
+Full body, standing in a happy relaxed pose, centered, soft plain light background with a few sparkles.
+Only this one character. NO text, letters, logos or frames. Do not copy the character of image 2.`;
+
+/** Convierte la foto en un personaje dibujado. Devuelve el dibujo; la foto no se guarda en ninguna parte. */
+export async function drawAvatar(photo: Buffer): Promise<Buffer> {
+  const [style] = await loadReferences(['face1']);
+  const response = await getOpenAI().images.edit({
+    model: IMAGE_MODEL,
+    prompt: AVATAR_PROMPT,
+    image: [await toFile(photo, 'foto.jpg', { type: 'image/jpeg' }), ...(style ? [style] : [])],
+    size: '1536x1024', // misma proporción que los personajes de la casa
+    quality: 'medium',
+    output_format: 'jpeg',
+    output_compression: 85,
+  });
+  const base64 = response.data?.[0]?.b64_json;
+  if (!base64) throw new Error('El proveedor no devolvió ninguna imagen');
+  return Buffer.from(base64, 'base64');
+}
+
+const avatarSheetSchema = z.object({ look: z.string().min(10).max(600), quien: z.string().min(3).max(160) });
+
+/** Describe el personaje dibujado (no la foto) para que el texto y las páginas lo mantengan igual. */
+export async function describeAvatar(drawing: Buffer): Promise<{ look: string; quien: string }> {
+  const response = await getOpenAI().chat.completions.create({
+    model: TEXT_MODEL,
+    reasoning_effort: 'low',
+    response_format: { type: 'json_object' },
+    max_completion_tokens: 1500,
+    messages: [
+      {
+        role: 'system',
+        content: 'Describes personajes de cuentos infantiles. Responde SOLO con JSON válido.',
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text:
+              'Describe a este personaje ilustrado. Responde con {"look": "...", "quien": "..."}.\n' +
+              'look: en inglés, 30 a 60 palabras, para un ilustrador: edad aproximada, tono de piel, pelo (color, largo, peinado), ' +
+              'ojos, lentes o pecas si tiene, y ropa completa con colores. Sin nombre.\n' +
+              'quien: en español, una frase corta como «una niña de rizos negros y chaqueta roja». Sin nombre.',
+          },
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${drawing.toString('base64')}` } },
+        ],
+      },
+    ],
+  });
+  return avatarSheetSchema.parse(JSON.parse(response.choices[0]?.message?.content || ''));
 }
 
 // ==================== Narración ====================

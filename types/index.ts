@@ -43,6 +43,25 @@ export interface StoryCast {
   giftId: number;
   spell?: string;
   idea?: string;
+  /** Protagonista creado con una foto; reemplaza al personaje de la casa. */
+  avatar?: AvatarSheet;
+}
+
+/** Lo que la IA necesita para dibujar y nombrar a un protagonista creado con una foto. */
+export interface AvatarSheet {
+  id: string;
+  image_url: string;
+  /** Aspecto, en inglés, para quien dibuja. */
+  look: string;
+  /** Quién es, en español, para quien escribe. Sin nombre. */
+  quien: string;
+}
+
+/** Protagonista propio tal como lo ve la familia. */
+export interface Avatar {
+  id: string;
+  name: string;
+  image_url: string;
 }
 
 export interface Page {

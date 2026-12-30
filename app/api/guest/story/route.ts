@@ -6,12 +6,14 @@ import { GUEST_LIMITS } from '@/lib/monetization';
 import { generateSofiaStory, isSafeForKids } from '@/lib/openai';
 import { countAllEventsToday, countEventsToday, trackEvent } from '@/lib/telemetry';
 import { guestStorySchema } from '@/lib/validators';
+import { moderateText } from '@/lib/moderation';
 
 export const maxDuration = 120;
 
 /**
  * Cuento de prueba sin cuenta: la IA escribe el texto y lo ilustran los dibujos de la casa.
- * Solo recibe opciones de la lista; el apodo y las palabras mágicas se quedan en el navegador.
+ * Recibe opciones de la lista y, si la familia la escribió, la idea del cuento (revisada antes de usarla).
+ * El apodo y las palabras mágicas se quedan en el navegador.
  */
 export async function POST(req: Request) {
   try {
@@ -33,11 +35,14 @@ export async function POST(req: Request) {
       );
     }
     // Se cuenta antes de generar: un intento fallido también cuesta
-    await trackEvent('guest_story', key, parsed.data);
+    await trackEvent('guest_story', key, { heroId: parsed.data.heroId, worldId: parsed.data.worldId, giftId: parsed.data.giftId, length: parsed.data.length, idea: !!parsed.data.idea });
 
-    const { heroId, worldId, giftId, length } = parsed.data;
+    const { heroId, worldId, giftId, length, idea } = parsed.data;
+    if (idea && (!moderateText(idea).safe || !(await isSafeForKids(idea)))) {
+      return NextResponse.json({ error: 'Probemos con otra idea para el cuento.' }, { status: 400 });
+    }
     const result = await generateSofiaStory({
-      heroId, worldId, giftId, length, ageGroup: '3-5', tone: 'divertido', houseArt: true,
+      heroId, worldId, giftId, length, idea: idea || undefined, ageGroup: '3-5', tone: 'divertido', houseArt: true,
     });
 
     const story: GuestStory = {

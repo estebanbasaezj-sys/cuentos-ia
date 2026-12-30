@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sofia-v5';
+const CACHE_NAME = 'sofia-v6'; // v6: ícono de cámara en icons.svg
 const STATIC_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',

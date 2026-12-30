@@ -10,6 +10,7 @@ import { deductCredits } from '@/lib/wallet';
 import { CREDIT_COSTS } from '@/lib/monetization';
 import type { ImageQuality } from '@/lib/monetization';
 import type { Story, Page } from '@/types';
+import { castReferences } from '@/lib/story-cast';
 
 export const maxDuration = 180;
 
@@ -63,7 +64,7 @@ export async function POST(req: Request, { params }: { params: { storyId: string
       pageNumber: page.page_number,
       // Un cuento de invitado no tiene indicaciones de dibujo propias, así que se describe por su texto
       references: page.image_prompt && traits.cast
-        ? [`face${traits.cast.heroId}`, `world${traits.cast.worldId}`]
+        ? castReferences(traits.cast)
         : undefined,
     });
 

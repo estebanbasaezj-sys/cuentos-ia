@@ -30,6 +30,15 @@ const REASONS: Record<string, { title: string; text: string }> = {
   daily_narrations: { title: "Narraciones de hoy", text: "Ya usaste las narraciones de hoy. Mañana tendrás más." },
   daily_images: { title: "Ilustraciones de hoy", text: "Ya usaste las ilustraciones de hoy. Mañana tendrás más." },
   daily_limit: { title: "Por hoy, es suficiente", text: "Ya creaste 3 cuentos hoy. Mañana puedes crear más." },
+  avatar_account: {
+    title: "Tu propio protagonista",
+    text: "Para convertir una foto en un personaje de cuento, una persona adulta puede abrir una cuenta gratis. El personaje queda guardado para todos tus cuentos.",
+  },
+  daily_avatars: { title: "Personajes de hoy", text: "Ya creaste 3 personajes hoy. Mañana puedes crear más." },
+  avatar_full: {
+    title: "Ya tienes 6 personajes",
+    text: "Borra alguno en «¿Quién protagoniza tu cuento?» para crear uno nuevo.",
+  },
   monthly_limit: { title: "Límite del mes", text: "Ya creaste 15 cuentos este mes. El contador se reinicia el próximo." },
 };
 

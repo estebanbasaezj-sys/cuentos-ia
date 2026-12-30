@@ -1,33 +1,78 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Book } from "@/lib/books";
+import { ownBook, type Book } from "@/lib/books";
 import type { ReaderPage } from "@/types";
 import { useSofia } from "./SofiaProvider";
 import { Btn, HeartBtn, Icon, RoundBtn } from "./ui";
 import BookMenu from "./BookMenu";
+import FlipBook from "./FlipBook";
 import { useNarration } from "./useNarration";
 
-/** Lector ilustrado: pasa páginas con botones, teclado o deslizando el dedo. */
+/** Cada cuánto se revisa si llegaron dibujos nuevos, y hasta cuándo. */
+const LIVE_EVERY_MS = 2500;
+const LIVE_FOR_MS = 6 * 60 * 1000;
+
+/**
+ * Lector ilustrado: un libro que se hojea con el dedo, el mouse, el teclado o los botones.
+ * Si la IA todavía está dibujando, cada ilustración aparece en su página apenas está lista.
+ */
 export default function Reader({ initial }: { initial: Book }) {
-  const { prefs, updatePrefs, isFavorite, toggleFavorite, close, setView, toast, dialogRef, refreshStories } = useSofia();
+  const { prefs, updatePrefs, isFavorite, toggleFavorite, close, setView, toast, refreshStories } = useSofia();
   const [book, setBook] = useState(initial);
-  const [index, setIndex] = useState(() => Math.min(prefs.positions[initial.id] || 0, initial.pages.length - 1));
+  const n = book.pages.length;
+  // -1 es la portada y n la página final. Un cuento empezado se retoma donde quedó.
+  const [pos, setPos] = useState(() => {
+    const saved = prefs.positions[initial.id];
+    return saved && saved < initial.pages.length ? saved : -1;
+  });
   const [menu, setMenu] = useState(false);
   const [painting, setPainting] = useState(false);
-  const last = index === book.pages.length - 1;
+  const index = Math.max(0, Math.min(pos, n - 1));
   const missing = book.kind === "own" ? book.pics.filter((p) => !p).length : 0;
 
   // Recuerda la página para continuar después; al llegar al final vuelve a empezar
   useEffect(() => {
     updatePrefs(({ positions }) => {
       const next = { ...positions };
-      if (last || index === 0) delete next[book.id];
-      else next[book.id] = index;
+      if (pos <= 0 || pos >= n - 1) delete next[book.id];
+      else next[book.id] = pos;
       return { positions: next };
     });
-  }, [book.id, index, last, updatePrefs]);
+  }, [book.id, pos, n, updatePrefs]);
+
+  // Dibujos en tiempo real: se revisa el cuento hasta que la IA termine
+  useEffect(() => {
+    if (!book.live) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const until = Date.now() + LIVE_FOR_MS;
+    const check = async () => {
+      try {
+        const res = await fetch(`/api/stories/${book.id}`);
+        const { story } = await res.json();
+        if (!active) return;
+        if (res.ok && story?.pages?.length) {
+          const fresh = ownBook(story);
+          const live = fresh.live && Date.now() < until;
+          setBook((b) => ({ ...b, title: fresh.title, pics: fresh.pics, pageIds: fresh.pageIds, live }));
+          if (!live) {
+            void refreshStories();
+            return;
+          }
+        }
+      } catch {
+        /* sin conexión: se reintenta */
+      }
+      if (active) timer = setTimeout(check, LIVE_EVERY_MS);
+    };
+    timer = setTimeout(check, 1200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [book.id, book.live, refreshStories]);
 
   const record = useCallback(async (): Promise<Book | null> => {
     try {
@@ -59,24 +104,27 @@ export default function Reader({ initial }: { initial: Book }) {
     book,
     index,
     speed: prefs.speed,
-    onPage: setIndex,
+    onPage: setPos,
     onRecord: record,
     onMessage: toast,
   });
 
   const move = useCallback(
-    (step: number) => {
-      const next = index + step;
-      if (next < 0 || next >= book.pages.length) return;
+    (step: 1 | -1) => {
+      const next = pos + step;
+      if (next < -1 || next > n) return;
       stop();
-      setIndex(next);
+      setPos(next);
     },
-    [index, book.pages.length, stop]
+    [pos, n, stop]
   );
 
-  useEffect(() => {
-    if (dialogRef.current) dialogRef.current.scrollTop = 0;
-  }, [index, menu, dialogRef]);
+  const listen = () => {
+    if (state !== "idle") return void toggle();
+    const start = pos < 0 || pos >= n ? 0 : pos;
+    setPos(start);
+    void toggle(start);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -88,10 +136,8 @@ export default function Reader({ initial }: { initial: Book }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [move, menu]);
 
-  const touch = useRef<{ x: number; y: number }>();
-
   // La siguiente ilustración queda lista antes de pasar la página
-  const upcoming = book.pics[index + 1];
+  const upcoming = book.pics[pos + 1];
   useEffect(() => {
     if (upcoming) new Image().src = upcoming;
   }, [upcoming]);
@@ -124,20 +170,16 @@ export default function Reader({ initial }: { initial: Book }) {
     else if (failed) toast("Faltaron algunos dibujos. Intenta de nuevo en un momento.");
   };
 
+  const finish = () => {
+    if (book.kind === "guest") setView({ type: "gate", gate: { allowed: false, reason: "guest_saved", paywallType: "account" } });
+    else close();
+  };
+
   if (menu) return <BookMenu book={book} missing={missing} onBack={() => setMenu(false)} onPaint={paintMissing} />;
 
+  const atEnd = pos >= n;
   return (
-    <div
-      onTouchStart={(e) => {
-        touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      }}
-      onTouchEnd={(e) => {
-        if (!touch.current) return;
-        const dx = touch.current.x - e.changedTouches[0].clientX;
-        const dy = touch.current.y - e.changedTouches[0].clientY;
-        if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.4) move(Math.sign(dx));
-      }}
-    >
+    <div className="reader">
       <div className="row">
         <RoundBtn icon="x" label="Cerrar" onClick={close} />
         <RoundBtn icon="a-large-small" label="Cambiar tamaño de letra" aria-pressed={prefs.big} onClick={() => updatePrefs({ big: !prefs.big })} />
@@ -157,54 +199,41 @@ export default function Reader({ initial }: { initial: Book }) {
           />
         )}
       </div>
-      <h2>{book.title}</h2>
-      {index === 0 && book.credits && <p className="credits">{book.credits}</p>}
-      <div className="spread">
-        {book.pics[index] ? (
-          <img
-            alt=""
-            src={book.pics[index]!}
-            key={book.pics[index]}
-            onError={(e) => {
-              // Sin conexión o archivo perdido: un dibujo de la casa en vez de un hueco
-              if (!e.currentTarget.src.endsWith(book.fallback)) e.currentTarget.src = book.fallback;
-            }}
-          />
-        ) : (
-          <div className="picture">
-            <img alt="" src={book.fallback} />
-            {missing > 0 && (
-              <Btn icon="image" onClick={paintMissing} disabled={painting} aria-live="polite">
-                {painting ? "Dibujando…" : "Crear ilustraciones"}
-              </Btn>
-            )}
-          </div>
-        )}
-        <div aria-live="polite">{book.pages[index]}</div>
-      </div>
+      <h2 className="sr">{book.title}</h2>
+      <FlipBook
+        book={book}
+        pos={pos}
+        onMove={move}
+        onPaint={!book.live && missing > 0 ? paintMissing : undefined}
+        painting={painting}
+        mute={prefs.mute}
+        endActions={
+          <Btn icon="rotate-ccw" onClick={() => setPos(-1)}>
+            Leer otra vez
+          </Btn>
+        }
+      />
+      <p className="sr" aria-live="polite">
+        {pos < 0 ? `Portada: ${book.title}` : atEnd ? "Fin del cuento" : `Página ${pos + 1}: ${book.pages[pos]}`}
+      </p>
       <footer>
-        <Btn onClick={() => move(-1)} aria-label={index ? undefined : `Página 1 de ${book.pages.length}`}>
-          {index ? "‹ Atrás" : `1 / ${book.pages.length}`}
+        <Btn onClick={() => move(-1)} disabled={pos < 0}>
+          ‹ Atrás
         </Btn>
         <button
           className={`cta${state === "playing" ? " playing" : ""}${state === "loading" ? " spin" : ""}`}
           aria-label={state === "idle" ? "Escuchar el cuento" : "Detener narración"}
-          onClick={() => void toggle()}
+          onClick={listen}
         >
           <Icon name={state === "idle" ? "headphones" : state === "loading" ? "refresh-cw" : "square"} />
           {state === "idle" ? "Escuchar" : state === "loading" ? "Preparando…" : "Detener"}
         </button>
-        <Btn
-          onClick={() => {
-            if (!last) return move(1);
-            if (book.kind === "guest") setView({ type: "gate", gate: { allowed: false, reason: "guest_saved", paywallType: "account" } });
-            else close();
-          }}
-        >
-          {last ? "Fin ✓" : "Siguiente ›"}
+        <Btn onClick={() => (atEnd ? finish() : move(1))}>
+          {pos < 0 ? "Abrir ›" : atEnd ? (book.kind === "guest" ? "Guardar ✓" : "Cerrar ✓") : "Siguiente ›"}
         </Btn>
       </footer>
-      {index ? `${index + 1} / ${book.pages.length}` : ""}
+      <p className="count">{pos >= 0 && !atEnd ? `${pos + 1} / ${n}` : ""}</p>
+      {book.live && <p className="count live">Sofia sigue dibujando: las ilustraciones aparecen solas.</p>}
       <Paper book={book} />
     </div>
   );

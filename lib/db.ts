@@ -161,6 +161,17 @@ export async function initializeDb() {
         created_at TEXT DEFAULT (datetime('now'))
     )`,
     'CREATE INDEX IF NOT EXISTS idx_password_resets_token ON password_resets(token)',
+    // Protagonistas creados a partir de una foto. La foto no se guarda: solo el dibujo.
+    `CREATE TABLE IF NOT EXISTS avatars (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        image_url TEXT NOT NULL,
+        look TEXT NOT NULL,
+        quien TEXT NOT NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+    )`,
+    'CREATE INDEX IF NOT EXISTS idx_avatars_user_id ON avatars(user_id)',
   ];
 
   for (const stmt of statements) {

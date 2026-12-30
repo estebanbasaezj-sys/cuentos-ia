@@ -11,6 +11,7 @@ import { deductCredits } from '@/lib/wallet';
 import { CREDIT_COSTS, getImageCost } from '@/lib/monetization';
 import { trackEvent } from '@/lib/telemetry';
 import type { Story, StoryCast } from '@/types';
+import { castReferences } from '@/lib/story-cast';
 import type { ImageQuality } from '@/lib/monetization';
 
 export const maxDuration = 300;
@@ -86,8 +87,9 @@ async function generateStoryAsync(storyId: string, story: Story) {
     // El apodo y las palabras mágicas se ponen aquí: no pasan por la IA que escribe ni por la que dibuja
     const forReader = (text: string) =>
       cast ? fillMarks(text, story.child_name, cast.spell || DEFAULT_SPELL) : text;
+    const painterName = cast?.avatar ? 'the child hero' : cast ? HEROES[cast.heroId] : story.child_name;
     const forPainter = (text: string) =>
-      cast ? fillMarks(text, HEROES[cast.heroId], DEFAULT_SPELL) : text;
+      cast ? fillMarks(text, cast.avatar ? 'el protagonista' : painterName, DEFAULT_SPELL) : text;
 
     // Moderate output
     const allText = [storyContent.titulo, ...storyContent.paginas.map((p) => p.texto)].join(' ');
@@ -125,8 +127,9 @@ async function generateStoryAsync(storyId: string, story: Story) {
       prompt: cast
         ? buildSofiaImagePrompt({
             ...cast,
-            heroName: HEROES[cast.heroId],
+            heroName: painterName,
             scene: forPainter(page.descripcion_escena),
+            pageText: forPainter(page.texto),
             sideCharacters: characterDescriptions,
             artStyle: traits?.artStyle,
             colorPalette: traits?.colorPalette,
@@ -165,7 +168,7 @@ async function generateStoryAsync(storyId: string, story: Story) {
             quality: imageQuality,
             storyId,
             pageNumber: page.number,
-            references: cast && [`face${cast.heroId}`, `world${cast.worldId}`],
+            references: cast && castReferences(cast),
           });
           await db.run('UPDATE pages SET image_url = ? WHERE id = ?', url, page.id);
           imagesSaved += 1;

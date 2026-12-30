@@ -6,6 +6,8 @@ const worldId = z.number().int().min(0).max(WORLDS.length - 1);
 const giftId = z.number().int().min(0).max(GIFTS.length - 1);
 const nickname = z.string().trim().max(30, 'Máximo 30 caracteres');
 const spell = z.string().trim().max(48, 'Máximo 48 caracteres');
+/** Lo que la familia escribe sobre de qué quiere su cuento. */
+const idea = z.string().trim().max(200, 'Máximo 200 caracteres');
 
 export const createStorySchema = z.object({
   childName: z.string().min(1, 'El nombre es obligatorio').max(30, 'Máximo 30 caracteres'),
@@ -29,7 +31,9 @@ export const createStorySchema = z.object({
     colorFavorito: z.string().max(30).optional(),
   }).optional(),
   // Creador de Sofia: personaje, mundo y objeto de la casa
-  cast: z.object({ heroId, worldId, giftId, spell: spell.optional(), idea: z.string().trim().max(100).optional() }).optional(),
+  cast: z.object({
+    heroId, worldId, giftId, spell: spell.optional(), idea: idea.optional(), avatarId: z.string().uuid().optional(),
+  }).optional(),
 });
 
 export const guestStorySchema = z.object({
@@ -37,10 +41,18 @@ export const guestStorySchema = z.object({
   worldId,
   giftId,
   length: z.enum(['breve', 'normal']),
+  idea: idea.optional(),
+});
+
+export const avatarSchema = z.object({
+  name: z.string().trim().min(1, 'Escribe su nombre').max(20, 'Máximo 20 caracteres'),
+  // JPEG reducido en el navegador: unos 300 KB
+  photo: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/, 'Foto inválida').max(3_000_000, 'La foto es muy grande'),
+  consent: z.literal(true, { error: 'Falta la autorización de una persona adulta a cargo' }),
 });
 
 export const importStorySchema = z.object({
-  story: guestStorySchema.extend({
+  story: guestStorySchema.omit({ idea: true }).extend({
     id: z.string().uuid(),
     title: z.string().min(1).max(200),
     pages: z.array(z.string().min(1).max(2000)).min(1).max(8),

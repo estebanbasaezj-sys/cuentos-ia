@@ -10,7 +10,7 @@ import { canGenerateStory, canSaveToLibrary } from '@/lib/feature-gate';
 import { getOrCreateWallet } from '@/lib/wallet';
 import { estimateStoryCost } from '@/lib/monetization';
 import { trackEvent } from '@/lib/telemetry';
-import type { Story } from '@/types';
+import type { AvatarSheet, Story } from '@/types';
 import type { ImageQuality } from '@/lib/monetization';
 
 export async function POST(req: Request) {
@@ -76,6 +76,19 @@ export async function POST(req: Request) {
       );
     }
 
+    // Protagonista creado con una foto: se copia su ficha para que el cuento no dependa de él después
+    const { avatarId, ...castChoice } = parsed.data.cast || {};
+    let avatar: AvatarSheet | undefined;
+    if (avatarId) {
+      avatar = await db.get<AvatarSheet>(
+        'SELECT id, image_url, look, quien FROM avatars WHERE id = ? AND user_id = ?',
+        avatarId, userId
+      );
+      if (!avatar) {
+        return NextResponse.json({ error: 'Ese personaje ya no existe. Elige otro.' }, { status: 400 });
+      }
+    }
+
     // Calculate credit cost and image quality
     const wallet = await getOrCreateWallet(userId);
     const imageQuality: ImageQuality = wallet.plan_type === 'premium' ? 'high' : 'standard';
@@ -90,7 +103,7 @@ export async function POST(req: Request) {
       ...(parsed.data.traits || {}),
       artStyle: parsed.data.artStyle || body.traits?.artStyle,
       colorPalette: parsed.data.colorPalette || body.traits?.colorPalette,
-      ...(parsed.data.cast && { cast: parsed.data.cast }),
+      ...(parsed.data.cast && { cast: { ...castChoice, ...(avatar && { avatar }) } }),
       ...(parsed.data.authorName && { authorName: parsed.data.authorName }),
       ...(parsed.data.dedication && { dedication: parsed.data.dedication }),
     };

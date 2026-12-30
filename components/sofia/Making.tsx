@@ -6,12 +6,18 @@ import { useSofia, type Job } from "./SofiaProvider";
 import { Btn, RoundBtn } from "./ui";
 
 function messages(job: Job): string[] {
-  const hero = job.draft?.nickname || HEROES[job.heroId];
+  const hero = job.draft?.nickname || job.draft?.avatar?.name || HEROES[job.heroId];
   const world = WORLDS[job.worldId];
   if (job.stage === "generating_images") {
     return ["Mezclando los colores…", `Dibujando a ${hero}…`, "Poniendo brillos en cada página…", "Dando las últimas pinceladas…"];
   }
-  return [`${hero} prepara la mochila…`, `Viajando a ${world}…`, "Buscando las palabras más divertidas…", "Escribiendo el final…"];
+  return [
+    `${hero} prepara la mochila…`,
+    `Viajando a ${world}…`,
+    "Buscando las palabras más divertidas…",
+    "Escribiendo el final…",
+    "Apenas esté escrito, el libro se abre y los dibujos van apareciendo",
+  ];
 }
 
 /** Espera mientras la IA escribe y dibuja. Se puede cerrar y seguir explorando. */
@@ -69,7 +75,7 @@ export default function Making() {
       <h2>{job.title ? `«${job.title}»` : "Creando tu cuento"}</h2>
       <div className="stage">
         <img className="place" alt="" src={`/art/world${job.worldId}.webp`} />
-        <img className="who" alt="" src={`/art/face${job.heroId}.webp`} />
+        <img className="who" alt="" src={job.draft?.avatar?.image_url || `/art/face${job.heroId}.webp`} />
         <img className="what" alt="" src={`/art/gift${job.giftId}.webp`} />
       </div>
       <div className="bar" role="progressbar" aria-label="Avance del cuento" aria-valuenow={Math.round(shown)} aria-valuemin={0} aria-valuemax={100}>

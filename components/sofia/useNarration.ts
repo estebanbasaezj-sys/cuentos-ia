@@ -106,7 +106,8 @@ export function useNarration({ book, index, speed, onPage, onRecord, onMessage }
     [stop]
   );
 
-  const toggle = useCallback(async () => {
+  /** Empieza a leer desde `start` (por defecto, la página a la vista) o detiene la lectura. */
+  const toggle = useCallback(async (start?: number) => {
     if (state !== "idle") return stop();
     let current = latest.current.book;
 
@@ -121,7 +122,7 @@ export function useNarration({ book, index, speed, onPage, onRecord, onMessage }
       if (turn !== cycle.current) return;
       current = recorded ?? current; // sin grabación, lee la voz del equipo
     }
-    void play(index, current);
+    void play(start ?? index, current);
   }, [state, stop, play, index]);
 
   useEffect(() => {
