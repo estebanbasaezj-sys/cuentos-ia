@@ -29,6 +29,7 @@ next-env.d.ts
 /public/uploads/
 /public/audio/
 /public/images/
+/public/avatars/
 
 # Claude Code (configuración local)
 .claude/settings.local.json
